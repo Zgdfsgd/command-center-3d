@@ -129,6 +129,17 @@
     color:#e8f1fa;font-size:13px;letter-spacing:2px;background:#101c38;pointer-events:none}
   #town.open.loaded #town-loading{display:none}
 
+  /* ---------- 启动遮罩：3D 资源就绪前给出即时反馈，避免黑场 ---------- */
+  #boot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;background:radial-gradient(circle at 50% 42%,#141f2b,#070a0e 70%);color:#cfe3f3;
+    font:13px/1.6 'Microsoft YaHei','PingFang SC',system-ui,sans-serif;letter-spacing:.08em;transition:opacity .35s}
+  #boot.done{opacity:0;pointer-events:none}
+  #boot .ring{width:38px;height:38px;border:2px solid #24384b;border-top-color:#3fd0ff;border-radius:50%;
+    animation:bootspin 1s linear infinite}
+  #boot b{font-size:15px;font-weight:600;color:#eaf6ff;letter-spacing:.16em}
+  #boot small{color:#7d93a8;letter-spacing:.06em}
+  @keyframes bootspin{to{transform:rotate(1turn)}}
+
   ::-webkit-scrollbar{width:6px}
   ::-webkit-scrollbar-thumb{background:rgba(120,160,190,.35);border-radius:3px}
   @media (max-width:1100px){
@@ -140,6 +151,13 @@
 </head>
 <body>
 <div id="app"></div>
+
+<!-- 启动遮罩：场景首帧渲染完成后淡出 -->
+<div id="boot">
+  <div class="ring" aria-hidden="true"></div>
+  <b>正在载入指挥中心</b>
+  <small>首次进入需加载三维模型，请稍候…</small>
+</div>
 
 <div id="topbar">
   <div class="brand">
@@ -204,7 +222,7 @@
 
 <!-- 玻璃门外：休息一下小镇（本地运行，首次进入时才加载） -->
 <div id="town">
-  <iframe id="town-frame" title="休息一下小镇" data-src="town/index.html?v=20261201c"></iframe>
+  <iframe id="town-frame" title="休息一下小镇" data-src="town/index.html?v=20261201e"></iframe>
   <div id="town-loading">正在穿过玻璃门，前往休息一下小镇…</div>
 </div>
 
@@ -221,6 +239,8 @@
 <script type="module">
   /* 启动统一兜底：模块加载失败 / WebGL2 不可用 / 引擎初始化抛错 / 显卡上下文丢失，一律切 2D 看板 */
   const showFallback = err => {
+    const boot = document.getElementById('boot');
+    if (boot) boot.remove();
     console.error('[command-center] 3D 初始化失败，已降级 2D 看板', err);
     const app = document.getElementById('app');
     if (app) app.style.display = 'none';
@@ -253,6 +273,27 @@
   }, 15000);
   window.addEventListener('cc:ready', () => clearTimeout(watchdog));
   window.addEventListener('cc:contextlost', e => fail(e.detail));
+
+  /* 小镇预热：不等 3D 资源全部就绪，先让 iframe 在后台把三维页面载进来，
+     这样点「休息一下」时通常已经绘制完毕，不用再等一整个加载周期。
+     load 事件在这里挂，避免 iframe 在主模块执行前就加载完、拿不到 loaded 标记。 */
+  const townFrameEl = document.getElementById('town-frame');
+  const warmTown = () => {
+    if (townFrameEl && !townFrameEl.getAttribute('src')) townFrameEl.src = townFrameEl.dataset.src;
+  };
+  if (townFrameEl) {
+    townFrameEl.addEventListener('load', () => document.getElementById('town')?.classList.add('loaded'));
+    setTimeout(warmTown, 1800);
+    window.addEventListener('cc:ready', warmTown);
+  }
+
+  /* 首帧渲染完成即收起启动遮罩 */
+  window.addEventListener('cc:ready', () => {
+    const boot = document.getElementById('boot');
+    if (!boot) return;
+    boot.classList.add('done');
+    setTimeout(() => boot.remove(), 420);
+  });
   /* 运行期脚本异常只记日志 + 顶部提示条，不再整页降级：
      以前任何一处小错误都会被升级成 2D 看板（例如点“自由行走”后一个变量没定义）。
      只有 main.js 自身没能贴出 import 时才可能通过 error 事件暴露加载失败，这里单独识别。 */
