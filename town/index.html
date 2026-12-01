@@ -27,7 +27,7 @@
     .stage canvas:active { cursor:grabbing; }
     .stage canvas:focus-visible { outline:2px solid var(--orange); outline-offset:-5px; }
     .title { position:absolute; z-index:1; left:clamp(20px,4.1vw,64px); top:clamp(19px,5.5%,52px); margin:0; pointer-events:none; }
-    h1 { margin:7px 0 3px; color:#fff0df; text-shadow:0 2px 16px #21173860; font:600 clamp(32px,4.05vw,64px)/1.1 'Yu Mincho','Hiragino Mincho ProN','Noto Serif CJK JP','SimSun',Georgia,serif; letter-spacing:.035em; }
+    h1 { margin:7px 0 3px; color:#fff0df; text-shadow:0 2px 16px #21173860; font:600 clamp(32px,4.05vw,64px)/1.1 'Noto Serif CJK SC','Songti SC','SimSun','Yu Mincho',Georgia,serif; letter-spacing:.035em; }
     .title p { margin:11px 0 0; font-size:clamp(10px,1vw,13px); color:#ede1ed; letter-spacing:.1em; }
     .frame { position:absolute; inset:13px; border:1px solid #ffead52a; pointer-events:none; }
     .frame::before, .frame::after { position:absolute; content:''; width:9px; height:9px; border-color:#ffe8c9a0; border-style:solid; }
@@ -48,6 +48,13 @@
     .town-back { position:absolute; z-index:4; right:clamp(14px,3vw,44px); top:clamp(58px,9%,84px);
       width:auto; height:34px; padding:0 14px; border-radius:18px; background:#2d2943cc;
       -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); letter-spacing:.06em; }
+    /* 自由行走：收起标题与返回按钮，中央显示准星 */
+    .title, .town-back { transition:opacity .25s; }
+    .stage.walk-mode .title, .stage.walk-mode #town-back { opacity:0; pointer-events:none; }
+    .stage.walk-mode canvas { cursor:crosshair; }
+    .crosshair { position:absolute; z-index:2; left:50%; top:50%; width:5px; height:5px; margin:-2.5px 0 0 -2.5px;
+      border-radius:50%; background:#ffe9d4; box-shadow:0 0 8px #ffb98b; opacity:0; pointer-events:none; transition:opacity .2s; }
+    .stage.walk-mode .crosshair { opacity:.85; }
     @media (max-width:640px) {
       .page { grid-template-rows:54px minmax(0,1fr) 60px; }
       .masthead,.foot { padding:0 13px; gap:9px; }
@@ -84,12 +91,14 @@
       <div class="title"><div class="eyebrow" lang="en">Break Town</div><h1 id="scene-title">休息一下小镇</h1><p>日式微缩街景 · 从指挥中心后门出来透口气</p></div>
       <button type="button" id="town-back" class="town-back" title="返回指挥中心">← 返回指挥中心</button>
       <div class="frame" aria-hidden="true"></div>
+      <div class="crosshair" aria-hidden="true"></div>
       <div class="status" id="status" role="status">正在绘制街景…</div>
       <noscript><p class="status">请启用 JavaScript 以查看 3D 街景。</p></noscript>
     </section>
     <footer class="foot">
       <div class="hints" id="interaction-hints"><span id="orbit-hint">拖动旋转</span><span id="zoom-hint">滚轮缩放</span><span id="pan-hint">右键拖动平移</span></div>
       <div class="controls" aria-label="场景控制">
+        <button type="button" id="walk" title="自由行走" aria-label="自由行走" aria-pressed="false" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.6" r="2.1"/><path d="m11.4 8.3-2 5.1 3.2 1.5 1 4.9m-1-9.9 3.3 2.5 2.5.8M9.4 13.4 7.2 20"/></svg><span id="walk-text" class="button-text">行走</span></button>
         <button type="button" id="pause" title="暂停动画" aria-label="暂停动画" aria-pressed="false" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path id="pause-icon" d="M9 5v14M15 5v14"/></svg><span id="pause-text" class="button-text">暂停</span></button>
         <button type="button" id="zoom-out" title="缩小" aria-label="缩小" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
         <button type="button" id="zoom-in" title="放大" aria-label="放大" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14m-7-7v14"/></svg></button>
@@ -1064,10 +1073,10 @@
         ctx.fillRect(8,8,w-16,85);
         ctx.fillStyle = '#fff1d7';
         ctx.textAlign = 'center';
-        ctx.font = 'bold 33px "Yu Gothic", sans-serif';
-        ctx.fillText('休憩通り',w/2,48);
+        ctx.font = 'bold 33px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillText('休憩街',w/2,48);
         ctx.font = '600 12px sans-serif';
-        ctx.fillText('YŪNAGI DŌRI',w/2,73);
+        ctx.fillText('REST STREET',w/2,73);
         ctx.fillStyle = '#1b4452';
         for (let row = 0; row < 5; row++) {
           ctx.fillRect(21,113+row*17,w-42,2);
@@ -2880,6 +2889,120 @@
       garden.add(lantern);
     }
 
+    // 可动行人：静态人群在 batchStaticParts 里已被合批，这里单独建 3 个会摆动四肢的角色，
+    // 沿人行道与斑马线往返，避开合批流程，逐帧只更新自身矩阵。
+    function buildTownWalkers(parent) {
+      const unitBox = new THREE.BoxGeometry(1, 1, 1);
+      const unitSphere = new THREE.SphereGeometry(1, 12, 9);
+      const shadowGeo = new THREE.CircleGeometry(.32, 18);
+      const shadowMat = new THREE.MeshBasicMaterial({ color: '#1a1420', transparent: true, opacity: .22, depthWrite: false });
+      const skinMat = new THREE.MeshStandardMaterial({ color: '#e3bb9a', roughness: .84 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: '#2a2430', roughness: .95 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: '#2c2a30', roughness: .8 });
+      const coats = ['#7f93b6', '#a8745f', '#71806b'].map(color =>
+        new THREE.MeshStandardMaterial({ color, roughness: .9 }));
+      const trousers = ['#3d4155', '#4a4038', '#39434c'].map(color =>
+        new THREE.MeshStandardMaterial({ color, roughness: .92 }));
+
+      const part = (geometry, material, x, y, z, sx, sy, sz, group) => {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        mesh.scale.set(sx, sy, sz);
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+      };
+
+      const makeFigure = index => {
+        const group = new THREE.Group();
+        const coat = coats[index % coats.length];
+        const trouser = trousers[index % trousers.length];
+        part(unitBox, coat, 0, 1.12, 0, .34, .5, .22, group);
+        part(unitBox, trouser, 0, .86, 0, .3, .18, .2, group);
+        part(unitSphere, skinMat, 0, 1.47, 0, .105, .105, .105, group);
+        part(unitSphere, hairMat, 0, 1.505, -.006, .109, .09, .109, group);
+
+        const limbs = {};
+        for (const [name, x] of [['legL', .092], ['legR', -.092]]) {
+          const pivot = new THREE.Group();
+          pivot.position.set(x, .82, 0);
+          group.add(pivot);
+          part(unitBox, trouser, 0, -.4, 0, .115, .78, .135, pivot);
+          part(unitBox, shoeMat, 0, -.8, .03, .13, .08, .22, pivot);
+          limbs[name] = pivot;
+        }
+        for (const [name, x] of [['armL', .215], ['armR', -.215]]) {
+          const pivot = new THREE.Group();
+          pivot.position.set(x, 1.34, 0);
+          group.add(pivot);
+          part(unitBox, coat, 0, -.24, 0, .075, .46, .085, pivot);
+          part(unitSphere, skinMat, 0, -.49, 0, .05, .05, .05, pivot);
+          limbs[name] = pivot;
+        }
+
+        const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.y = .012;
+        group.add(shadow);
+        return { group, ...limbs };
+      };
+
+      const routes = [
+        { from: new THREE.Vector3(6.4, WALK_LEVEL, -14.6), to: new THREE.Vector3(6.4, WALK_LEVEL, 13.1), speed: .82 },
+        { from: new THREE.Vector3(-1.62, WALK_LEVEL, 12.7), to: new THREE.Vector3(-1.62, WALK_LEVEL, -12.3), speed: .74 },
+        { from: new THREE.Vector3(-1.05, ROAD_EDGE, CROSSINGS[1]), to: new THREE.Vector3(6.15, ROAD_EDGE, CROSSINGS[1]), speed: .7 }
+      ];
+      const walkers = routes.map((route, index) => {
+        const figure = makeFigure(index);
+        figure.group.name = `小镇行人 ${index + 1}`;
+        parent.add(figure.group);
+        route.length = route.from.distanceTo(route.to);
+        return { ...figure, route, s: (index * .37) % 1, dir: 1, wait: index * .8, phase: index * 1.7 };
+      });
+
+      const turnTo = (current, target, rate) => {
+        let delta = (target - current + Math.PI) % (Math.PI * 2);
+        if (delta < 0) delta += Math.PI * 2;
+        return current + (delta - Math.PI) * Math.min(1, rate);
+      };
+
+      const place = walker => {
+        const route = walker.route;
+        const x = THREE.MathUtils.lerp(route.from.x, route.to.x, walker.s);
+        const y = THREE.MathUtils.lerp(route.from.y, route.to.y, walker.s);
+        const z = THREE.MathUtils.lerp(route.from.z, route.to.z, walker.s);
+        walker.group.position.set(x, y + Math.abs(Math.sin(walker.phase)) * .026, z);
+      };
+
+      return {
+        walkers,
+        update(dt, paused) {
+          if (paused || dt <= 0) return;
+          for (const walker of walkers) {
+            const route = walker.route;
+            if (walker.wait > 0) walker.wait = Math.max(0, walker.wait - dt);
+            else {
+              walker.s += walker.dir * route.speed * dt / route.length;
+              if (walker.s >= 1) { walker.s = 1; walker.dir = -1; walker.wait = 1.15; }
+              else if (walker.s <= 0) { walker.s = 0; walker.dir = 1; walker.wait = 1.15; }
+            }
+            const dirX = (route.to.x - route.from.x) * walker.dir;
+            const dirZ = (route.to.z - route.from.z) * walker.dir;
+            walker.group.rotation.y = turnTo(walker.group.rotation.y, Math.atan2(dirX, dirZ), dt * 4.5);
+            walker.phase += walker.wait > 0 ? dt * 1.1 : route.speed * dt * 5.4;
+            const swing = Math.sin(walker.phase) * (walker.wait > 0 ? .14 : .52);
+            walker.legL.rotation.x = swing;
+            walker.legR.rotation.x = -swing;
+            walker.armL.rotation.x = -swing * .78;
+            walker.armR.rotation.x = swing * .78;
+            place(walker);
+            walker.group.updateMatrixWorld(true);
+          }
+        }
+      };
+    }
+
     function buildStreetLife(parent) {
       const streetLife = new THREE.Group();
       streetLife.name = 'Café terrace, bus stop and evening pedestrians';
@@ -3312,7 +3435,7 @@
     function buildCafe(parent, lightPaint) {
       const cafe = new THREE.Group();
       cafe.position.set(-5.73, .18, 4.12);
-      cafe.name = '休憩珈琲店';
+      cafe.name = '休憩咖啡店';
       parent.add(cafe);
 
       const cream = 0xe8c49d;
@@ -3405,10 +3528,10 @@
         ctx.fillStyle = '#f6d69d';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = 'bold 84px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
-        ctx.fillText('夕 凪 珈 琲 店', w / 2, 81);
+        ctx.font = 'bold 84px "Noto Serif CJK SC", "Songti SC", "SimSun", serif';
+        ctx.fillText('晚 风 咖 啡 馆', w / 2, 81);
         ctx.font = 'bold 18px Georgia, serif';
-        ctx.fillText('Y U N A G I   C O F F E E', w / 2, 129);
+        ctx.fillText('E V E N I N G   C O F F E E', w / 2, 129);
         for (const x of [65, w - 65]) {
           ctx.beginPath();
           ctx.moveTo(x, 68);
@@ -3437,9 +3560,9 @@
         ctx.stroke();
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
-        ctx.font = 'bold 92px "Yu Mincho", "Hiragino Mincho ProN", serif';
-        ctx.fillText('珈', 96, 183);
-        ctx.fillText('琲', 96, 279);
+        ctx.font = 'bold 92px "Noto Serif CJK SC", "Songti SC", "SimSun", serif';
+        ctx.fillText('咖', 96, 183);
+        ctx.fillText('啡', 96, 279);
         ctx.font = 'bold 18px Georgia, serif';
         ctx.fillText('COFFEE', 96, 344);
       });
@@ -3452,17 +3575,17 @@
         ctx.strokeRect(8, 8, w - 16, h - 16);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#f0d4a1';
-        ctx.font = 'bold 23px "Yu Gothic", sans-serif';
-        ctx.fillText('本日の珈琲', w / 2, 46);
+        ctx.font = 'bold 23px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillText('今日咖啡', w / 2, 46);
         ctx.strokeStyle = '#b9ad86';
         ctx.beginPath();
         ctx.moveTo(24, 68);
         ctx.lineTo(152, 68);
         ctx.stroke();
-        ctx.font = '17px "Yu Gothic", sans-serif';
-        ctx.fillText('ブレンド   450', w / 2, 99);
-        ctx.fillText('カフェオレ  500', w / 2, 131);
-        ctx.fillText('プリン      380', w / 2, 162);
+        ctx.font = '17px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillText('拼配咖啡   450', w / 2, 99);
+        ctx.fillText('牛奶咖啡  500', w / 2, 131);
+        ctx.fillText('布丁      380', w / 2, 162);
         ctx.font = 'italic 17px Georgia, serif';
         ctx.fillText('Open 11–19', w / 2, 211);
       });
@@ -4657,7 +4780,7 @@
 
     function buildShops(parent, lightPaint) {
       const shops = new THREE.Group();
-      shops.name = '休憩軒 and the vending corner';
+      shops.name = '休憩小店 and the vending corner';
       parent.add(shops);
       const ramen = new THREE.Group();
       const vending = new THREE.Group();
@@ -4668,8 +4791,8 @@
 
       const cube = new THREE.BoxGeometry(1, 1, 1);
       const quad = new THREE.PlaneGeometry(1, 1);
-      const japanese = '"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
-      const sans = '"Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", sans-serif';
+      const japanese = '"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", serif';
+      const sans = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif';
       const paint = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
       const iron = paint(0x2e3439, { metalness: 0.28 });
       const darkWood = paint(0x55332c);
@@ -4758,8 +4881,8 @@
         ctx.lineWidth = 5;
         ctx.strokeRect(18, 18, w - 36, h - 36);
         ctx.strokeRect(29, 29, w - 58, h - 58);
-        words(ctx, '夕 凪 軒', w / 2, 112, 116, '#4a271e');
-        words(ctx, '中 華 そ ば   ／   Y Ū N A G I', w / 2, 196, 25, '#a44632', sans);
+        words(ctx, '晚 风 面 馆', w / 2, 112, 116, '#4a271e');
+        words(ctx, '中 华 拉 面   ／   E V E N I N G   N O O D L E', w / 2, 196, 25, '#a44632', sans);
         [126, w - 126].forEach(x => {
           ctx.strokeStyle = '#9a4231';
           ctx.lineWidth = 4;
@@ -4778,8 +4901,8 @@
         ctx.strokeStyle = '#dbc292';
         ctx.lineWidth = 2;
         ctx.strokeRect(13, 13, w - 26, h - 26);
-        words(ctx, 'おしながき', w / 2, 57, 31, '#f0dba8');
-        ['中華そば', '焼き餃子', '瓶ビール'].forEach((dish, i) => {
+        words(ctx, '今日菜单', w / 2, 57, 31, '#f0dba8');
+        ['中华拉面', '煎饺', '瓶装啤酒'].forEach((dish, i) => {
           words(ctx, dish, 91, 119 + i * 65, 24, '#f1e8cf', sans);
           words(ctx, ['650', '350', '500'][i], 198, 119 + i * 65, 21, '#f1e8cf', sans, 500);
         });
@@ -4809,7 +4932,7 @@
           ctx.fillStyle = '#fff0b857';
           ctx.fillRect(0, i + 3, w, 1);
         }
-        [...'中華そば'].forEach((glyph, i) => words(ctx, glyph, w / 2, 94 + i * 81, 73, '#5b231c'));
+        [...'中华拉面'].forEach((glyph, i) => words(ctx, glyph, w / 2, 94 + i * 81, 73, '#5b231c'));
       });
 
       const clothPrint = [0, 1, 2, 3].map(i => art(192, 250, (ctx, w, h) => {
@@ -4818,7 +4941,7 @@
         ctx.fillRect(6, 8, 2, h - 18);
         ctx.fillRect(w - 8, 8, 2, h - 18);
         ctx.fillRect(6, h - 11, w - 12, 2);
-        words(ctx, '中華そば'[i], w / 2, 113, 102, '#f8deb1');
+        words(ctx, '中华拉面'[i], w / 2, 113, 102, '#f8deb1');
         ctx.strokeStyle = '#f8deb1';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -5032,7 +5155,7 @@
         wash.addColorStop(1, '#b1c9d2');
         ctx.fillStyle = wash;
         ctx.fillRect(0, 0, w, h);
-        words(ctx, variant ? 'あったか・つめたい' : 'つめた〜い', w / 2, 31, 31, '#255674', sans);
+        words(ctx, variant ? '热饮 · 冷饮' : '冰镇饮料', w / 2, 31, 31, '#255674', sans);
         for (let row = 0; row < 3; row++) {
           const floor = 176 + row * 161;
           for (let col = 0; col < 7; col++) {
@@ -5066,7 +5189,7 @@
             }
             ctx.fillStyle = '#fff3d7';
             ctx.fillRect(x + 5, floor - 51, 40, 31);
-            words(ctx, ['茶', '水', '珈琲', '桃', '茶', '柚', '水'][(col + row) % 7], x + 25, floor - 36, 15, '#3c5147', sans);
+            words(ctx, ['茶', '水', '咖啡', '桃', '茶', '柚', '水'][(col + row) % 7], x + 25, floor - 36, 15, '#3c5147', sans);
             ctx.fillStyle = '#ffffff60';
             ctx.fillRect(x + 9, floor - 63, 3, 55);
           }
@@ -5095,8 +5218,8 @@
         ctx.strokeStyle = '#f3e6c6';
         ctx.lineWidth = 2;
         ctx.strokeRect(9, 9, w - 18, h - 18);
-        words(ctx, variant ? 'あかね珈琲' : 'しおかぜ', w / 2, 50, 59, '#fff3cf', sans);
-        words(ctx, variant ? 'A K A N E   /   C O F F E E' : 'S H I O K A Z E   /   S O D A', w / 2, 102, 17, '#fff3cf', sans);
+        words(ctx, variant ? '茜色咖啡' : '海风汽水', w / 2, 50, 59, '#fff3cf', sans);
+        words(ctx, variant ? 'R U B Y   /   C O F F E E' : 'S E A   B R E E Z E   /   S O D A', w / 2, 102, 17, '#fff3cf', sans);
       });
 
       const canTexture = variant => art(256, 264, (ctx, w, h) => {
@@ -5110,7 +5233,7 @@
         ctx.fillStyle = '#a9b1a8';
         ctx.fillRect(-44, -67, 88, 10);
         ctx.fillRect(-44, 63, 88, 8);
-        words(ctx, variant ? '珈琲' : '炭酸', 0, 4, 32, variant ? '#f1dbad' : '#226288', sans);
+        words(ctx, variant ? '咖啡' : '苏打', 0, 4, 32, variant ? '#f1dbad' : '#226288', sans);
         ctx.restore();
       });
 
@@ -5169,7 +5292,7 @@
       const recycle = art(256, 128, (ctx, w, h) => {
         ctx.fillStyle = '#d7daaf';
         ctx.fillRect(0, 0, w, h);
-        words(ctx, '缶・びん', w / 2, h / 2, 49, '#36534f', sans);
+        words(ctx, '瓶罐回收', w / 2, h / 2, 49, '#36534f', sans);
       });
       billboard(recycle, 5.39, 0.727, -1.631, 0.39, 0.166, 0.08);
 
@@ -5208,7 +5331,7 @@
       const asset=new T.Group();
       asset.name='Original convenience store model';
       const shop=new T.Group();
-      shop.name='月灯マート · Tsukiakari Mart';
+      shop.name='月灯超市';
       asset.add(shop);
       const boxGeo=new T.BoxGeometry();
       const cylGeo=new T.CylinderGeometry(1,1,1,12);
@@ -5279,7 +5402,7 @@
       }
       function type(c,label,x,y,size,color,weight=700,align='left') {
         c.fillStyle=color;
-        c.font=weight+' '+size+'px "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif';
+        c.font=weight+' '+size+'px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
         c.textAlign=align;
         c.textBaseline='alphabetic';
         c.fillText(label,x,y);
@@ -5357,7 +5480,7 @@
       const doorLabel = signTexture(384, 128, (c) => {
         rect(c, '#dfe5d7', 0, 0, 384, 128);
         rect(c, '#347969', 0, 0, 384, 18);
-        type(c, '自動ドア', 192, 92, 66, '#296251', 700, 'center');
+        type(c, '自动门', 192, 92, 66, '#296251', 700, 'center');
       });
       doors.forEach((door, i) => {
         box(door, 0, .144, 0, 1.075, .124, .046, framing);
@@ -5397,12 +5520,12 @@
         c.beginPath(); c.moveTo(158, 48); c.lineTo(168, 74); c.lineTo(193, 84); c.lineTo(168, 92);
         c.lineTo(158, 118); c.lineTo(149, 92); c.lineTo(124, 84); c.lineTo(149, 74); c.closePath();
         c.fillStyle = '#87ead3'; c.fill();
-        type(c, '月灯マート', 278, 136, 110, '#204446', 800);
-        type(c, 'T S U K I A K A R I   M A R T', 289, 191, 31, '#487675', 700);
+        type(c, '月灯超市', 278, 136, 110, '#204446', 800);
+        type(c, 'M O O N L A M P   M A R T', 289, 191, 31, '#487675', 700);
         rect(c, '#2e5957', 1247, 32, 250, 155);
         rect(c, '#7fd9c1', 1247, 32, 250, 9);
         type(c, '24H', 1372, 126, 78, '#f9e9bb', 800, 'center');
-        type(c, '年中無休', 1372, 163, 25, '#b3dac1', 700, 'center');
+        type(c, '全年无休', 1372, 163, 25, '#b3dac1', 700, 'center');
       });
       signMain.emissiveIntensity = .50;
       surface(band, -.24, .053, .150, 6.58, .408, signMain);
@@ -5454,13 +5577,13 @@
         });
       }
       const sectionLabels = {
-        drinks: labelMaterial('冷たい飲み物', 'COLD DRINKS'),
-        deli: labelMaterial('お弁当', 'BENTO & DELI', '#a35244'),
-        rice: labelMaterial('おにぎり', 'RICE BALLS', '#557859'),
-        snacks: labelMaterial('お菓子', 'SWEETS & SNACKS', '#b9704b'),
-        register: labelMaterial('お会計', 'CHECKOUT', '#3b7870'),
-        oden: labelMaterial('おでん', 'あたたかい おだし', '#b55a45'),
-        coffee: labelMaterial('月灯珈琲', 'HOT COFFEE', '#563c38')
+        drinks: labelMaterial('清凉饮品', 'COLD DRINKS'),
+        deli: labelMaterial('便当', 'BENTO & DELI', '#a35244'),
+        rice: labelMaterial('饭团', 'RICE BALLS', '#557859'),
+        snacks: labelMaterial('零食', 'SWEETS & SNACKS', '#b9704b'),
+        register: labelMaterial('收银台', 'CHECKOUT', '#3b7870'),
+        oden: labelMaterial('关东煮', '热汤现煮', '#b55a45'),
+        coffee: labelMaterial('月灯咖啡', 'HOT COFFEE', '#563c38')
       };
       const snackColors = ['#d77964', '#7ba58a', '#e9aa69', '#d28e99', '#e1b963', '#8fa9b0', '#a19c82', '#c9ae79'];
       const wrappers = ['#fff0cd','#f7e4bb','#ecddbb','#f5e6ca'];
@@ -5565,7 +5688,7 @@
         ground(freezer, x, .858, 0, .668, .65, lit('#bbded6'));
         box(freezer, x, .873, .181, .19, .031, .038, '#839e9c');
       }
-      surface(freezer, 0, .58, .366, 1.04, .208, labelMaterial('アイス', 'ICE CREAM', '#488394'));
+      surface(freezer, 0, .58, .366, 1.04, .208, labelMaterial('冰淇淋', 'ICE CREAM', '#488394'));
 
       const counter = group(shop, -2.80, 0, 1.67);
       box(counter, 0, .55, 0, 2.32, .95, .75, '#9a836e', true);
@@ -5649,9 +5772,9 @@
         rect(c, fg, 30, 301, 196, 2);
         type(c, detail, 128, 344, 27, fg, 700, 'center');
       });
-      const ricePoster = poster('新発売', '手むすび  ¥160', '#a65749', '#fff0cb', 'onigiri');
-      const cafePoster = poster('月灯珈琲', 'ほっとひと息', '#d49c68', '#563e38', 'coffee');
-      const nightPoster = poster('夜の便り', '月灯町 24H', '#3e766e', '#e7e6bb', 'moon');
+      const ricePoster = poster('新品上市', '手工饭团  ¥160', '#a65749', '#fff0cb', 'onigiri');
+      const cafePoster = poster('月灯咖啡', '歇一口气', '#d49c68', '#563e38', 'coffee');
+      const nightPoster = poster('夜间速报', '月灯街 24H', '#3e766e', '#e7e6bb', 'moon');
       surface(shop, -1.96, 2.16, -2.946, .74, .95, ricePoster);
       surface(shop, -3.947, 2.07, .285, .65, .89, cafePoster, pi / 2);
       surface(shop, -3.54, 1.63, 3.064, .44, .62, ricePoster);
@@ -5670,7 +5793,7 @@
       }
       const queue = signTexture(256, 112, (c) => {
         rect(c, '#668878', 0, 0, 256, 112);
-        type(c, 'レジ  →', 128, 74, 48, '#f6e3be', 700, 'center');
+        type(c, '收银台  →', 128, 74, 48, '#f6e3be', 700, 'center');
       });
       ground(shop, -.96, .081, 1.91, 1.14, .42, queue);
 
@@ -5714,7 +5837,7 @@
       box(shop, -2.06, 1.06, -3.052, 1.03, 2.06, .064, '#586e74', true);
       box(shop, -2.06, 1.071, -3.09, .91, 1.94, .025, '#7b8f8b', true);
       box(shop, -1.73, 1.055, -3.12, .064, .082, .049, '#b1baa9');
-      surface(shop, -2.07, 1.62, -3.112, .61, .186, labelMaterial('搬入口', 'DELIVERIES', '#406868'), pi);
+      surface(shop, -2.07, 1.62, -3.112, .61, .186, labelMaterial('卸货口', 'DELIVERIES', '#406868'), pi);
       box(shop, -2.06, 2.231, -3.16, 1.33, .13, .35, '#4c6571', true);
       box(shop, -2.06, 2.157, -3.174, .89, .019, .10, warm);
       box(shop, -4.131, 1.61, -1.06, .055, .49, .48, '#7b8e8e', true);
@@ -5780,7 +5903,7 @@
 
     function buildConvenience(parent, lightPaint) {
       const store = new THREE.Group();
-      store.name = '月灯マート · Tsukiakari street corner';
+      store.name = '月灯超市 · 街角店';
       store.position.set(-5.42, .18, -11.39);
       store.rotation.y = Math.PI / 2;
       parent.add(store);
@@ -5868,7 +5991,7 @@
         ctx.fillStyle = '#325b73';
         ctx.font = 'bold 40px "Yu Gothic", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('ごみ箱',w/2,52);
+        ctx.fillText('垃圾箱',w/2,52);
         ctx.font = 'bold 15px system-ui, sans-serif';
         ctx.fillText('WASTE',w/2,83);
       });
@@ -5884,7 +6007,7 @@
         ctx.fillStyle = '#48646a';
         ctx.textAlign = 'center';
         ctx.font = 'bold 30px "Yu Gothic", "Microsoft YaHei", sans-serif';
-        ctx.fillText('休憩新聞',w/2,38);
+        ctx.fillText('休憩新闻',w/2,38);
         ctx.fillRect(12,48,w-24,4);
         ctx.fillStyle = '#907a6f';
         for (let row=0;row<4;row++) ctx.fillRect(15,62+row*11,50+(row%2)*19,3);
@@ -5957,7 +6080,7 @@
 
     function buildParking(parent) {
       const lot = new THREE.Group();
-      lot.name = '休憩 コインパーキング';
+      lot.name = '休憩停车场';
       parent.add(lot);
 
       const atGround = .193;
@@ -6181,9 +6304,9 @@
         ctx.fillText('24 H',w/2,190);
         ctx.fillStyle = '#eaf2eb';
         ctx.font = `bold 28px ${font}`;
-        ctx.fillText('休憩駐車場',w/2,239);
+        ctx.fillText('休憩停车场',w/2,239);
         ctx.font = `bold 21px ${font}`;
-        ctx.fillText('30分 100円',w/2,274);
+        ctx.fillText('30分钟 100元',w/2,274);
       });
       const poleX = 5.81;
       const poleZ = 13.05;
@@ -6416,7 +6539,7 @@
       const up = new THREE.Vector3(0, 1, 0);
       const stamp = new THREE.Object3D();
       const batches = new Map();
-      const serif = '"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
+      const serif = '"Noto Serif CJK SC", "Songti SC", "SimSun", "Yu Mincho", serif';
 
       function paint(color, options = {}) {
         return new THREE.MeshStandardMaterial({ color, roughness: .88, ...options });
@@ -7136,7 +7259,7 @@
         const floors = [.24,2.68,5.04];
         const shopFrontOpenings=[[-.87,1.27,1.91,1.27],[1.10,1.17,1.04,1.86],[-.93,3.86,1.48,1.27],[.90,3.58,1.12,1.80],[-.93,6.22,1.48,1.27],[.90,5.94,1.12,1.80]];
         const shopSideOpenings=[[-1.03,1.27,1.49,1.27],[.80,1.27,1.44,1.27],[-1.02,3.86,1.13,1.41],[.56,3.86,1.47,1.32],[-1.02,6.22,1.13,1.41],[.56,6.22,1.47,1.32]];
-        const {group,front,side,back,west} = makeBlock({name:'月灯書房 · Tsukiakari Books',x:-9.20,z:10.53,width:4.54,depth:4.52,height:7.64,floors,color:'#bf9988',trim:trimWarm,rim:warmFrame,parapet:false,rearEntry:true,openings:{front:shopFrontOpenings,side:shopSideOpenings}});
+        const {group,front,side,back,west} = makeBlock({name:'月灯书房',x:-9.20,z:10.53,width:4.54,depth:4.52,height:7.64,floors,color:'#bf9988',trim:trimWarm,rim:warmFrame,parapet:false,rearEntry:true,openings:{front:shopFrontOpenings,side:shopSideOpenings}});
         front.userData.sharedShop=side.userData.sharedShop=back.userData.sharedShop=true;
         furnishShop(group,4.54,4.52,floors[0],false);
         for (const floor of [2.62,4.98,7.40]) {
@@ -7179,10 +7302,10 @@
         windowUnit(side,-1.03,1.27,1.49,1.27,'books',wood,.30);
         windowUnit(side,.80,1.27,1.44,1.27,'books',wood,.30);
         for (const [face,x,width] of [[front,-1.04,2.12],[side,.20,2.22]]) {
-          sign(face,x,2.36,width,.38,{title:'月灯書房',subtitle:'TSUKIAKARI BOOKS',bg:'#553846',ink:'#ffe0a6',stripe:'#ba8871'},.18,1.08);
+          sign(face,x,2.36,width,.38,{title:'月灯书房',subtitle:'MOONLAMP BOOKS',bg:'#553846',ink:'#ffe0a6',stripe:'#ba8871'},.18,1.08);
           shopCanopy(face,x,2.15,width+.10,.65,canopyRed,canopyUmber);
         }
-        sign(front,-1.62,.79,.56,.24,{title:'新刊',subtitle:'NEW ARRIVALS',bg:'#51403e',ink:'#eed8ac',stripe:'#9e7b61'},.13,.19);
+        sign(front,-1.62,.79,.56,.24,{title:'新书',subtitle:'NEW ARRIVALS',bg:'#51403e',ink:'#eed8ac',stripe:'#9e7b61'},.13,.19);
         for (const [index,floor] of floors.slice(1).entries()) {
           const y = floor+1.18;
           windowUnit(front,-.93,y,1.48,1.27,index?'curtains':'lamp',warmFrame,.29);
@@ -7238,7 +7361,7 @@
           else walkupSideOpenings.push([.88,y,1.37,1.34]);
         });
         const landings=[...floors.map(floor=>[-1.20,floor+1.81/2,.79,1.81]),[.58,7.95,1.24,1.37]];
-        const {group,front,side} = makeBlock({name:'青葉ハイツ · Aoba Heights',x:-10.48,z:-11.66,width:3.46,depth:4.86,height:9.5,floors,color:'#8195af',trim:trimBlue,rim:blueFrame,style:'tile',openings:{front:landings,side:walkupSideOpenings}});
+        const {group,front,side} = makeBlock({name:'青叶公寓',x:-10.48,z:-11.66,width:3.46,depth:4.86,height:9.5,floors,color:'#8195af',trim:trimBlue,rim:blueFrame,style:'tile',openings:{front:landings,side:walkupSideOpenings}});
         const stairSteel = paint('#697181',{metalness:.16});
         const tread = paint('#777787',{metalness:.16});
         const band = paint('#7b8b9c');
@@ -7318,7 +7441,7 @@
         }
         condensateDrain(side,2.28,floors[3]+.03);
         windowUnit(front,.58,7.95,1.24,1.37,'blinds',blueFrame,.31);
-        sign(side,-2.04,6.04,.44,2.86,{title:'青葉荘',subtitle:'AOBA',bg:'#31577c',ink:'#c5e9ef',stripe:'#659ac5',vertical:true},.27,1.25);
+        sign(side,-2.04,6.04,.44,2.86,{title:'青叶庄',subtitle:'GREENLEAF',bg:'#31577c',ink:'#c5e9ef',stripe:'#659ac5',vertical:true},.27,1.25);
         for (const x of [-1.65,1.65]) box(group,zincSeam,x,9.88,0,.13,.038,4.97);
         for (const z of [-2.37,2.37]) box(group,zincSeam,0,9.88,z,3.57,.038,.13);
         tank(group,.72,9.619,-.92,.94);
@@ -7331,7 +7454,7 @@
         const floors = [.21,2.51,4.80];
         const pharmacyFrontOpenings=[[-.66,1.23,1.54,1.36],[.86,1.155,.86,1.89],[-.84,3.385,1.20,1.75],[.80,3.62,1.17,1.28],[-.84,5.675,1.20,1.75],[.80,5.91,1.17,1.28]];
         const pharmacySideOpenings=[[.81,1.28,1.80,1.44],[-.84,1.14,.93,1.86],[-.99,3.395,1.19,1.77],[.65,3.62,1.27,1.34],[-.99,5.685,1.19,1.77],[.65,5.91,1.27,1.34]];
-        const {group,front,side} = makeBlock({name:'潮見薬局 · Shiomi Pharmacy',x:9.63,z:-11.70,width:3.69,depth:4.43,height:7.24,floors,color:'#809d91',trim:trimGreen,rim:glazedCaps,style:'glazed',openings:{front:pharmacyFrontOpenings,side:pharmacySideOpenings}});
+        const {group,front,side} = makeBlock({name:'潮见药局',x:9.63,z:-11.70,width:3.69,depth:4.43,height:7.24,floors,color:'#809d91',trim:trimGreen,rim:glazedCaps,style:'glazed',openings:{front:pharmacyFrontOpenings,side:pharmacySideOpenings}});
         front.userData.sharedShop=side.userData.sharedShop=true;
         furnishShop(group,3.69,4.43,floors[0],true);
         const awning = paint('#567775');
@@ -7357,7 +7480,7 @@
         doorstep(side,-.84,floors[0],.93,trimGreen);
         shopCanopy(front,-.73,2.02,2.00,.58,awning,mintLight);
         shopCanopy(side,.66,2.12,2.36,.44,awning,mintLight);
-        sign(front,-1.21,.92,.55,.29,{title:'処方せん',subtitle:'PRESCRIPTIONS',bg:'#416866',ink:'#ecedcf',stripe:'#88a992'},.10,.23);
+        sign(front,-1.21,.92,.55,.29,{title:'处方药',subtitle:'PRESCRIPTIONS',bg:'#416866',ink:'#ecedcf',stripe:'#88a992'},.10,.23);
         for (const [index,floor] of floors.slice(1).entries()) {
           const y = floor+1.11;
           entrance(front,-.84,floor,1.20,1.75,glazedCaps,index?'plant':'dusk',true);
@@ -7372,9 +7495,9 @@
           acUnit(side,1.56,floor+.37);
         }
         condensateDrain(side,2.05,floors[2]+.02);
-        sign(front,-.73,2.23,1.83,.26,{title:'潮見薬局',subtitle:'SHIOMI PHARMACY',bg:'#d2d0a8',ink:'#33575a',stripe:'#718a72'},.17,.83);
-        sign(side,.94,2.38,1.86,.35,{title:'潮見薬局',subtitle:'SHIOMI PHARMACY',bg:'#ded3b5',ink:'#385761',stripe:'#9e7c80'},.21,.81);
-        sign(front,1.49,4.48,.39,2.22,{title:'くすり',subtitle:'PHARMACY',bg:'#654658',ink:'#ffdbc9',stripe:'#bb859b',vertical:true},.21,1.05);
+        sign(front,-.73,2.23,1.83,.26,{title:'潮见药局',subtitle:'TIDEVIEW PHARMACY',bg:'#d2d0a8',ink:'#33575a',stripe:'#718a72'},.17,.83);
+        sign(side,.94,2.38,1.86,.35,{title:'潮见药局',subtitle:'TIDEVIEW PHARMACY',bg:'#ded3b5',ink:'#385761',stripe:'#9e7c80'},.21,.81);
+        sign(front,1.49,4.48,.39,2.22,{title:'药品',subtitle:'PHARMACY',bg:'#654658',ink:'#ffdbc9',stripe:'#bb859b',vertical:true},.21,1.05);
         box(side,plum,-1.56,2.18,.30,.49,.49,.16);
         box(side,gold,-1.56,2.18,.392,.285,.071,.025,false);
         box(side,gold,-1.56,2.18,.392,.073,.285,.025,false);
@@ -7401,7 +7524,7 @@
 
     function buildKiosk(parent, lightPaint) {
       const kiosk = new THREE.Group();
-      kiosk.name = '休憩新聞店';
+      kiosk.name = '休憩新闻店';
       kiosk.position.set(10.65,.18,5.09);
       parent.add(kiosk);
       const timber = material('#535058');
@@ -7491,10 +7614,10 @@
         ctx.strokeRect(9,9,w-18,h-18);
         ctx.fillStyle = '#5a394b';
         ctx.textAlign = 'center';
-        ctx.font = '700 57px "Yu Mincho", serif';
-        ctx.fillText('休憩新聞店',w/2,88);
+        ctx.font = '700 57px "Noto Serif CJK SC", "Songti SC", "SimSun", serif';
+        ctx.fillText('休憩新闻店',w/2,88);
         ctx.font = '600 17px sans-serif';
-        ctx.fillText('YŪNAGI NEWS',w/2,123);
+        ctx.fillText('REST TOWN NEWS',w/2,123);
       });
       const sign = material('#fffaf2',{map:print,emissive:'#ffd9b2',emissiveMap:print,emissiveIntensity:1.02});
       const newsprint = ['#dfcbb2','#b3b5bd','#d5b6a7'].map(color =>
@@ -7782,7 +7905,7 @@
           ctx.putImageData(pixels,...origin);
           const [x,y]=origin;
           ctx.fillStyle='#d7e1d0a0';ctx.font='600 10px "Segoe UI", sans-serif';ctx.textAlign='right';
-          ctx.fillText(pane>=6?'SAFETY GLASS':'Y・600',x+glassTile-22,y+glassTile-22);
+          ctx.fillText(pane>=6?'SAFETY GLASS':'Y-600',x+glassTile-22,y+glassTile-22);
           ctx.fillStyle='#e6e3d89a';ctx.fillRect(x+glassTile-62,y+glassTile-16,40,1);
         }
       });
@@ -8322,10 +8445,10 @@
           ctx.beginPath();ctx.moveTo(73,114+offset);
           ctx.bezierCurveTo(112,74+offset,139,148+offset,173,109+offset);ctx.stroke();
         }
-        ctx.font='bold 103px "Yu Gothic", Meiryo, sans-serif';
-        ctx.fillText('休憩電鉄',241,139);
+        ctx.font='bold 103px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillText('休憩电车',241,139);
         ctx.font='600 35px "Segoe UI", sans-serif';
-        ctx.fillText('Y U N A G I   E L E C T R I C',247,200);
+        ctx.fillText('R E S T   T O W N   L I N E',247,200);
       }));
       function numberStencil(number) {
         return stencil(makeTexture(256,128,(ctx,w,h)=>{
@@ -8336,8 +8459,8 @@
       }
       const accessStencil = stencil(makeTexture(192,112,(ctx,w,h)=>{
         ctx.fillStyle='#f1d9ae';
-        ctx.font='700 36px "Yu Gothic", sans-serif';
-        ctx.textAlign='center';ctx.fillText('乗 車 口',w/2,47);
+        ctx.font='700 36px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign='center';ctx.fillText('乘 车 口',w/2,47);
         ctx.fillStyle='#f1d9a6';ctx.fillRect(33,66,126,6);
         ctx.beginPath();ctx.moveTo(86,71);ctx.lineTo(96,89);ctx.lineTo(106,71);ctx.fill();
       }));
@@ -8349,8 +8472,8 @@
         backlight.addColorStop(0,'#fff2bc');backlight.addColorStop(.59,'#ffe09a');backlight.addColorStop(1,'#d9a36a');
         ctx.fillStyle=backlight;ctx.fillRect(18,16,112,136);
         ctx.fillStyle='#70362e';ctx.textAlign='center';ctx.font='700 98px sans-serif';ctx.fillText('3',74,120);
-        ctx.fillStyle='#ffe4a9';ctx.font='700 99px "Yu Gothic", Meiryo, sans-serif';ctx.fillText('夕 凪',423,109);
-        ctx.font='600 32px "Segoe UI", sans-serif';ctx.fillText('Y U N A G I',423,148);
+        ctx.fillStyle='#ffe4a9';ctx.font='700 99px "Microsoft YaHei", "PingFang SC", sans-serif';ctx.fillText('晚 风',423,109);
+        ctx.font='600 32px "Segoe UI", sans-serif';ctx.fillText('E V E N I N G',423,148);
         ctx.fillStyle='#f8d39144';ctx.fillRect(147,9,600,3);
       });
       const lineSign = tramMaterial(0xffffff,{map:lineSignMap,emissive:0xffd299,emissiveMap:lineSignMap,emissiveIntensity:.73,roughness:.36});
@@ -9351,10 +9474,10 @@
         ctx.strokeRect(13, 13, w - 26, h - 26);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#f6e6bc';
-        ctx.font = '700 39px "Yu Gothic", Meiryo, sans-serif';
-        ctx.fillText('休憩線', w / 2, 57);
+        ctx.font = '700 39px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillText('休憩线', w / 2, 57);
         ctx.font = '600 17px sans-serif';
-        ctx.fillText('Y U N A G I   L I N E', w / 2, 83);
+        ctx.fillText('R E S T   T O W N   L I N E', w / 2, 83);
       });
       const plaqueMat = staticMaterial(0xffffff, { map: routePlate });
       box(railway, darkSteel, [1.75, 0.51, 0.085], [0, 4.92, 1.558]);
@@ -9925,6 +10048,7 @@
       buildSurroundings(scene);
       const updateShops = buildShops(model,lightPaint);
       batchStaticParts(model);
+      const walkers = buildTownWalkers(model);
       lightPaint.mount(model);
       const rail = buildRail(model);
       const train=model.getObjectByName('600形 tram');
@@ -9987,6 +10111,143 @@
       if (puddles) puddles.visible = false;
       controls.addEventListener('change', () => { needsRender = true; });
       signal.addEventListener('abort', () => controls.dispose());
+
+      // 自由行走：临时给同一台相机换上透视投影（屏幕灯光、路面反射都读 camera.projectionMatrix，
+      // 因此不新建相机），退出时恢复俯瞰视角与正交投影。
+      const walkButton = document.querySelector('#walk');
+      const hintsEl = document.querySelector('#interaction-hints');
+      const hintHTML = hintsEl.innerHTML;
+      const EYE_HEIGHT = 1.62;
+      const persp = new THREE.PerspectiveCamera(60, 1, .08, 140);
+      const keys = new Set();
+      const VISIT_BOUNDS = {
+        xMin: -SITE_HALF_WIDTH + .85, xMax: SITE_HALF_WIDTH - .85,
+        zMin: SITE_BACK + .55, zMax: SITE_FRONT - .55
+      };
+      // 建筑与摊位的占位矩形，避免直接走进墙体
+      const VISIT_BLOCKERS = [
+        { x1: -8.8, x2: -2.85, z1: 1.3, z2: 7.0 },    // 咖啡店与露台
+        { x1: -12.9, x2: -8.2, z1: -.9, z2: 4.5 },    // 花店
+        { x1: -8.7, x2: -2.3, z1: -14.3, z2: -8.5 },  // 便利店
+        { x1: -6.7, x2: -2.7, z1: -2.3, z2: 2.4 },    // 晚风面馆
+        { x1: 9.1, x2: 12.3, z1: 3.5, z2: 6.7 },      // 报刊亭
+        { x1: 2.35, x2: 3.85, z1: .05, z2: 1.6 }      // 自动售货机
+      ];
+      const VISIT_ROUND = [
+        { x: -3.18, z: 11.28, r: .5 }, { x: -2.03, z: 5.33, r: .45 }, { x: 9.4, z: -.76, r: .55 }
+      ];
+      const groundAt = x => (x > ROAD_LEFT + .1 && x < ROAD_RIGHT - .1 ? ROAD_EDGE : WALK_LEVEL);
+      const blockedAt = (x, z) => VISIT_BLOCKERS.some(b => x > b.x1 && x < b.x2 && z > b.z1 && z < b.z2) ||
+        VISIT_ROUND.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
+
+      const walk = {
+        active: false, drag: false, lastX: 0, lastY: 0,
+        yaw: 0, pitch: -.04, x: ROAD_CENTER, z: SITE_FRONT - 2.6,
+        saved: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), target: new THREE.Vector3(), zoom: 1 },
+        applyProjection() {
+          const width = stage.clientWidth || 1, height = stage.clientHeight || 1;
+          persp.aspect = width / height;
+          persp.updateProjectionMatrix();
+          camera.projectionMatrix.copy(persp.projectionMatrix);
+          camera.projectionMatrixInverse.copy(persp.projectionMatrixInverse);
+        },
+        update(dt) {
+          const speed = keys.has('Shift') ? 5.4 : 2.9;
+          const forward = ((keys.has('w') || keys.has('ArrowUp')) ? 1 : 0) - ((keys.has('s') || keys.has('ArrowDown')) ? 1 : 0);
+          const side = ((keys.has('d') || keys.has('ArrowRight')) ? 1 : 0) - ((keys.has('a') || keys.has('ArrowLeft')) ? 1 : 0);
+          if (forward || side) {
+            const length = Math.hypot(forward, side);
+            const f = forward / length, s = side / length;
+            const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+            const nextX = THREE.MathUtils.clamp(this.x + (-sin * f + cos * s) * speed * dt, VISIT_BOUNDS.xMin, VISIT_BOUNDS.xMax);
+            if (!blockedAt(nextX, this.z)) this.x = nextX;
+            const nextZ = THREE.MathUtils.clamp(this.z + (-cos * f - sin * s) * speed * dt, VISIT_BOUNDS.zMin, VISIT_BOUNDS.zMax);
+            if (!blockedAt(this.x, nextZ)) this.z = nextZ;
+          }
+          camera.position.set(this.x, groundAt(this.x) + EYE_HEIGHT, this.z);
+          camera.rotation.order = 'YXZ';
+          camera.rotation.set(this.pitch, this.yaw, 0);
+          this.applyProjection();
+          needsRender = true;
+        },
+        toggle() {
+          if (this.active) { this.exit(); return; }
+          this.saved.position.copy(camera.position);
+          this.saved.quaternion.copy(camera.quaternion);
+          this.saved.target.copy(controls.target);
+          this.saved.zoom = camera.zoom;
+          this.active = true;
+          window.townWalking = true;
+          controls.enabled = false;
+          keys.clear();
+          this.x = ROAD_CENTER;
+          this.z = SITE_FRONT - 2.6;
+          this.yaw = 0;
+          this.pitch = -.04;
+          stage.classList.add('walk-mode');
+          walkButton.setAttribute('aria-pressed', 'true');
+          walkButton.title = '退出自由行走';
+          document.querySelector('#walk-text').textContent = '退出';
+          hintsEl.innerHTML = '<span>WASD 移动</span><span>拖动环视</span><span>Shift 加速</span><span>Esc 退出</span>';
+          this.update(0);
+        },
+        exit() {
+          if (!this.active) return;
+          this.active = false;
+          window.townWalking = false;
+          this.drag = false;
+          keys.clear();
+          stage.classList.remove('walk-mode');
+          walkButton.setAttribute('aria-pressed', 'false');
+          walkButton.title = '自由行走';
+          document.querySelector('#walk-text').textContent = '行走';
+          hintsEl.innerHTML = hintHTML;
+          controls.enabled = true;
+          camera.rotation.order = 'XYZ';
+          camera.position.copy(this.saved.position);
+          camera.quaternion.copy(this.saved.quaternion);
+          camera.zoom = this.saved.zoom;
+          controls.target.copy(this.saved.target);
+          controls.update();
+          camera.updateProjectionMatrix();
+          needsRender = true;
+        }
+      };
+      walkButton.addEventListener('click', () => walk.toggle(), { signal });
+      window.addEventListener('keydown', event => {
+        if (!walk.active) return;
+        const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+        if (['w', 'a', 's', 'd', 'Shift', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
+          keys.add(key);
+          event.preventDefault();
+        }
+        if (key === 'Escape') walk.exit();
+      }, { signal });
+      window.addEventListener('keyup', event => {
+        const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+        keys.delete(key);
+      }, { signal });
+      window.addEventListener('blur', () => keys.clear(), { signal });
+      const canvas = renderer.domElement;
+      canvas.addEventListener('pointerdown', event => {
+        if (!walk.active) return;
+        walk.drag = true;
+        walk.lastX = event.clientX;
+        walk.lastY = event.clientY;
+        canvas.setPointerCapture?.(event.pointerId);
+        event.preventDefault();
+      }, { signal });
+      canvas.addEventListener('pointermove', event => {
+        if (!walk.active || !walk.drag) return;
+        walk.yaw -= (event.clientX - walk.lastX) * .0032;
+        walk.pitch = THREE.MathUtils.clamp(walk.pitch - (event.clientY - walk.lastY) * .0032, -1.05, 1.0);
+        walk.lastX = event.clientX;
+        walk.lastY = event.clientY;
+        needsRender = true;
+      }, { signal });
+      canvas.addEventListener('pointerup', () => { walk.drag = false; }, { signal });
+      canvas.addEventListener('pointercancel', () => { walk.drag = false; }, { signal });
+
       function resize() {
         const {clientWidth:width, clientHeight:height} = stage;
         if (!width || !height) return;
@@ -10005,6 +10266,7 @@
         roadReflection?.resize(width,height);
         reflectionDirty = true;
         atmosphere.resize();
+        if (walk.active) walk.applyProjection();
         needsRender = true;
       }
       resize();
@@ -10036,14 +10298,16 @@
       updatePauseButton();
 
       function setZoom(factor) {
+        if (walk.active) return;
         camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
         camera.updateProjectionMatrix();
         needsRender = true;
       }
       document.querySelector('#zoom-out').addEventListener('click', () => setZoom(1/1.18), {signal});
       document.querySelector('#zoom-in').addEventListener('click', () => setZoom(1.18), {signal});
-      document.querySelector('#reset').addEventListener('click', () => controls.reset(), {signal});
+      document.querySelector('#reset').addEventListener('click', () => { if (walk.active) walk.exit(); controls.reset(); }, {signal});
       renderer.domElement.addEventListener('keydown', event => {
+        if (walk.active) return;
         if (event.key === '+' || event.key === '=') setZoom(1.12);
         else if (event.key === '-') setZoom(1/1.12);
         else if (event.key === 'Home') controls.reset();
@@ -10107,7 +10371,7 @@
         const tick = now - lastTick;
         lastTick = now;
         if (tick > 3 && tick < 40) displayInterval += (tick - displayInterval) * .05;
-        controls.update();
+        if (!walk.active) controls.update();
         const reflectionReady = now >= reflectionStartsAt;
         const settleReflection = reflectionReady && reflectionPending && now - lastReflection >= 80;
         const mirrorDue=trafficMirror && !weather.transitioning && now>=reflectionStartsAt+280 &&
@@ -10120,6 +10384,7 @@
         const dt = Math.max(0, Math.min((now - last) / 1000, .125));
         last = now;
         frameNumber++;
+        if (walk.active) walk.update(dt);
         if (roadReflection && (needsRender || weather.transitioning)) reflectionPending = true;
         if (!paused) elapsed += dt;
         weather.update(now,elapsed);
@@ -10130,7 +10395,9 @@
         updateShops(elapsed);
         updateConvenience(elapsed);
         updatePetals(elapsed,1-weather.amount);
-        const tremor = paused || reducedMotion ? 0 : Math.sin(elapsed * 33) * passing * .010;
+        walkers.update(dt, paused);
+        // 电车经过时的镜头微颤只服务于俯瞰微缩模型：眼高下 1cm 位移会被放大成整屏晃动，行走时不叠加
+        const tremor = walk.active || paused || reducedMotion ? 0 : Math.sin(elapsed * 33) * passing * .010;
         camera.position.y += tremor;
         // A reflected frame retains its matching projection until refreshed.
         const reflectionDue = now - lastReflection >= (reflectionPending ? 80 : 145) &&
@@ -10212,7 +10479,7 @@
     /* 返回指挥中心：通知外层页面收起本场景（按钮或 Esc） */
     const townExit = () => parent.postMessage({ type: 'town:exit' }, '*');
     document.getElementById('town-back').addEventListener('click', townExit);
-    window.addEventListener('keydown', e => { if (e.key === 'Escape') townExit(); });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && !window.townWalking) townExit(); });
   </script>
 </body>
 </html>

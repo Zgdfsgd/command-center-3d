@@ -194,7 +194,7 @@ function render (m) {
   cls('dot-sec', m.pending > 0 ? 'dot warn' : 'dot');
 }
 
-export function initUI({ onView, onAlarm, onGym }) {
+export function initUI({ onView, onAlarm, onGym, onTown }) {
   subscribe(render);
 
   // 时钟
@@ -216,6 +216,11 @@ export function initUI({ onView, onAlarm, onGym }) {
     b.addEventListener('click', () => {
       if (b.dataset.view === 'gym') {
         onGym?.();
+        return;
+      }
+      // 「休息一下」与玻璃门同一条入口：复用 openTown()，画面与预加载完全一致
+      if (b.dataset.view === 'town') {
+        onTown?.();
         return;
       }
       const i = Number(b.dataset.view);

@@ -187,6 +187,7 @@
   <button class="btn" data-view="4">5 左后视点</button>
   <button class="btn" data-view="5">6 回望玻璃门</button>
   <button class="btn" data-view="gym">下班了</button>
+  <button class="btn" data-view="town">休息一下</button>
 </div>
 
 <div id="hint">拖拽旋转 · 滚轮缩放 · 右键平移 · <span>点击地面进入第一人称行走（F 切换）</span></div>
@@ -203,7 +204,7 @@
 
 <!-- 玻璃门外：休息一下小镇（本地运行，首次进入时才加载） -->
 <div id="town">
-  <iframe id="town-frame" title="休息一下小镇" data-src="town/index.html?v=20261124m"></iframe>
+  <iframe id="town-frame" title="休息一下小镇" data-src="town/index.html?v=20261201c"></iframe>
   <div id="town-loading">正在穿过玻璃门，前往休息一下小镇…</div>
 </div>
 
@@ -270,7 +271,7 @@
     }
     fail(e.error || new Error(e.message));
   }, true);
-  import('./js/main.js?v=20261124o').catch(fail);
+  import('./js/main.js?v=20261201d').catch(fail);
 </script>
 </body>
 </html>

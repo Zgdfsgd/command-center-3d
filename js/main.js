@@ -4,7 +4,7 @@ import { loadAssets } from './assets.js?v=20261124m';
 import { buildScreens } from './screens.js?v=20261124m';
 import { monitorTexture } from './textures.js?v=20261124m';
 import { Orbit, Walker } from './controls.js?v=20261124m';
-import { initUI, openPanel, closePanel, showTip, hideTip } from './ui.js?v=20261124m';
+import { initUI, openPanel, closePanel, showTip, hideTip } from './ui.js?v=20261201d';
 import { initSim } from './sim.js?v=20261124m';
 
 /* 佛山大学校园 / 海岛地形 / 健身房射击场均不再加载，场景只保留指挥中心大厅 */
@@ -446,6 +446,7 @@ initUI({
     closePanel();
   },
   onGym: enterGym,
+  onTown: openTown,
   onAlarm: on => {
     alarmScene(on);
     if (on) sim.open('sec');
