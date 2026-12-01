@@ -1,13 +1,19 @@
-import * as THREE from '../vendor/three.module.min.js';
+﻿import * as THREE from '../vendor/three.module.min.js?v=20261124j';
 
 /* ---------- 基础工具 ---------- */
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
+  if (!c.getContext('2d')) c.__no2d = true;
   return c;
 }
 function tex(c, repeatX = 1, repeatY = 1) {
+  /* 拿不到 2D 上下文时（canvas 太多被浏览器拒绝分配），贴图会是全黑/全白，
+     吊顶、地面、墙面就会连成一片单色，从室内看就像一堵纯色墙。
+     这里退回一张浅灰点阵图，至少保住明暗层次，不会整片塌成一色。 */
+  if (c.__no2d) return tex(fallbackCanvas(), repeatX, repeatY);
   const t = new THREE.CanvasTexture(c);
+  if (!c.width || !c.height) return tex(fallbackCanvas(), repeatX, repeatY);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   if (repeatX !== 1 || repeatY !== 1) {
@@ -15,6 +21,25 @@ function tex(c, repeatX = 1, repeatY = 1) {
     t.repeat.set(repeatX, repeatY);
   }
   return t;
+}
+let _fallback = null;
+function fallbackCanvas() {
+  if (_fallback) return _fallback;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const x = c.getContext('2d');
+  // 拿不到 2D 上下文（老设备/显存不足时浏览器会返回 null）：标脏后交给 tex() 换成兜底贴图
+  if (!x) { c.__no2d = true; return c; }
+  if (x) {
+    x.fillStyle = '#dfe3e6'; x.fillRect(0, 0, 64, 64);
+    x.strokeStyle = '#b9c0c6'; x.lineWidth = 2;
+    for (let i = 0; i <= 64; i += 16) {
+      x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.stroke();
+      x.beginPath(); x.moveTo(0, i); x.lineTo(64, i); x.stroke();
+    }
+  }
+  _fallback = c;
+  return c;
 }
 function rnd(seed) {
   let a = seed >>> 0;

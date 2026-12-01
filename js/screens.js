@@ -1,5 +1,5 @@
-import * as THREE from '../vendor/three.module.min.js';
-import { mosaicTexture, dashTexture, ledTexture } from './textures.js';
+import * as THREE from '../vendor/three.module.min.js?v=20261124m';
+import { mosaicTexture, dashTexture, ledTexture } from './textures.js?v=20261124m';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');

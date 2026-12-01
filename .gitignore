@@ -1,5 +1,8 @@
 # 本地截图 / 调试产物，不随仓库部署
 shot.png
 *.log
+# OSM 原始数据缓存（187MB，构建产物用后即弃，绝不入库）
+tools/.cache/
+*.osm.pbf
 .DS_Store
 Thumbs.db

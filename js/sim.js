@@ -1,8 +1,8 @@
-/* 值班处置台：模拟信源切换、安全事件处置、调度派单、电话接听
+﻿/* 值班处置台：模拟信源切换、安全事件处置、调度派单、电话接听
  * 与页面解耦，独立注入 DOM 与样式，standalone / TvT 插件共用
  */
 
-import { metrics, subscribe, update } from './store.js';
+import { metrics, subscribe, update } from './store.js?v=20261124j';
 
 const CSS = `
 .sim-fab{position:fixed;right:20px;bottom:74px;z-index:20;height:34px;padding:0 14px;border-radius:18px;

@@ -1,6 +1,6 @@
-/* 界面层：指标渲染、详情面板、告警演练、时钟 */
+﻿/* 界面层：指标渲染、详情面板、告警演练、时钟 */
 
-import { metrics, subscribe, update } from './store.js';
+import { metrics, subscribe, update } from './store.js?v=20261124j';
 
 const PANELS = {
   wall: {

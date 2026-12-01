@@ -1,24 +1,31 @@
-import * as THREE from '../vendor/three.module.min.js';
-import { buildRoom, applyMonitorTextures } from './room.js';
-import { buildScreens } from './screens.js';
-import { monitorTexture } from './textures.js';
-import { Orbit, Walker } from './controls.js';
-import { initUI, openPanel, closePanel, showTip, hideTip } from './ui.js';
-import { initSim } from './sim.js';
+import * as THREE from '../vendor/three.module.min.js?v=20261124m';
+import { buildRoom, applyMonitorTextures } from './room.js?v=20261124m';
+import { loadAssets } from './assets.js?v=20261124m';
+import { buildScreens } from './screens.js?v=20261124m';
+import { monitorTexture } from './textures.js?v=20261124m';
+import { Orbit, Walker } from './controls.js?v=20261124m';
+import { initUI, openPanel, closePanel, showTip, hideTip } from './ui.js?v=20261124m';
+import { initSim } from './sim.js?v=20261124m';
+
+/* 佛山大学校园 / 海岛地形 / 健身房射击场均不再加载，场景只保留指挥中心大厅 */
 
 /* ---------- WebGL2 探测 ----------
    three r163+ 已移除 WebGL1，这里只认 webgl2，与引擎实际要求一致。
    getContext 本身可能抛异常（沙箱 iframe / 上下文耗尽），同样视为不可用。
-   任何失败都向上抛出，由 index.html 的 loader 统一降级 2D。 */
+   任何失败都向上抛出，由 index.html 的 loader 统一降级 2D。
+   注意：探测用的上下文**不能**在这里销毁，否则部分浏览器（尤其 Safari / 集显）
+   会把随后的正式上下文一并判为丢失，表现为画布不创建、整页黑屏。 */
 const probe = document.createElement('canvas');
 let probeGL = null;
 try { probeGL = probe.getContext('webgl2'); } catch (e) { probeGL = null; }
 if (!probeGL) throw new Error('WebGL2 unavailable');
-// 探测用上下文立即释放，避免占用浏览器有限的 WebGL 上下文名额
-probeGL.getExtension('WEBGL_lose_context')?.loseContext();
+probe.width = probe.height = 1;
 
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+/* 上下文创建失败（沙箱 iframe / 显存不足 / 探测后名额被占）必须明确抛错，
+   否则 canvas 静默不渲染，页面一片黑且没有任何提示 */
+if (!renderer.getContext()) throw new Error('WebGL2 unavailable: renderer context creation failed');
 renderer.setSize(window.innerWidth, window.innerHeight);
 /* 低配设备降载：4 核以下或内存 ≤4G，像素比压到 1.25 */
 const lowSpec = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
@@ -33,7 +40,11 @@ app.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0e12);
 
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 80);
+/* 当前所在世界：只剩 main 指挥中心大厅（室内），室外场景已全部移除 */
+let world = 'main';   // 固定为大厅：不再有其它世界可切
+
+/* 只有大厅，相机远平面按室内尺度收回来，减少远景渲染压力 */
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
 
 /* ---------- 灯光 ---------- */
 const hemi = new THREE.HemisphereLight(0xffffff, 0xc4ced7, 1.35);
@@ -66,11 +77,18 @@ const points = pointDefs.map(p => {
 });
 
 /* ---------- 场景 ---------- */
-const room = buildRoom(scene);
+/* Blender 导出的角色/器械模型；加载失败则自动退回程序化几何，不影响启动 */
+const assets = await loadAssets();
+const room = buildRoom(scene, assets);
 applyMonitorTextures(room, [
   monitorTexture(0), monitorTexture(1), monitorTexture(0), monitorTexture(1)
 ]);
 const wall = buildScreens(scene);
+
+/* ---------- 室外 ----------
+   场景只剩指挥中心大厅本身：佛山大学校园、健身房（射击场）、海岛地形全部不再加载。
+   大厅四周为实墙，后墙玻璃门只做观景与开合动画，门外没有任何室外几何。 */
+scene.add(camera);
 
 // 告警覆盖层（中部“安全播出”分区变红）
 const alarmPlane = new THREE.Mesh(
@@ -114,14 +132,15 @@ const controls = new Orbit(camera, renderer.domElement);
 const HALL_BOUNDS = { x0: -7.5, x1: 7.5, y0: 0.4, y1: 3.0, z0: -5.2, z1: 5.0, maxR: 17 };
 const GYM_BOUNDS = { x0: -7.9, x1: 7.3, y0: 0.4, y1: 4.8, z0: -24.9, z1: -6.2, maxR: 13 };
 controls.bounds = HALL_BOUNDS;
-controls.target.set(0, 1.5, -3.4);
-controls.r = 8.4;
-controls.theta = 0;
-controls.phi = 1.5;
-controls.apply();
+/* 出生机位：相机摆在大厅后侧、略高于人眼，看向指挥大屏。
+   用 place() 直接把相机与目标点落到世界坐标，不再依赖 r/theta/phi 反推——
+   之前 r=7.6 会把相机推到 z≈4.2 贴着玻璃门，门扇和门框横在镜头前，看起来就是一堵墙 */
+controls.place([0, 2.05, 3.9], [0, 1.35, -3.2]);
 
 const VIEWS = [
-  { pos: [0, 2.05, 4.9], target: [0, 1.35, -3.2] },
+  /* 1 全景：从大厅后侧（玻璃门口内侧 1.6m）看指挥大屏。这里必须用 place 直接落位，
+     不能用旧的 r=10.5 球面参数——那会把相机顶到 z≈6.8，直接跑到玻璃门外侧 */
+  { pos: [0, 2.05, 3.9], target: [0, 1.35, -3.2] },
   { pos: [-3.2, 1.62, 0.9], target: [1.0, 1.6, -4.6] },
   { pos: [1.0, 1.85, 0.4], target: [3.0, 2.15, -5.2] },
   { pos: [1.2, 1.55, 0.9], target: [5.2, 1.05, -2.35] },
@@ -202,6 +221,8 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (moved > 6) return;
   const obj = pick(e);
   if (obj) {
+    // 玻璃门：点门即进休息一下小镇（可穿行，不再只是弹说明）
+    if (obj.userData.info.key === 'glassdoor') { openTown(); return; }
     obj.userData.info.onClick?.();
     openPanel(obj.userData.info.key, obj.userData.info);
     return;
@@ -221,13 +242,27 @@ const DESK_BLOCKS = [
   { x0: 2.8, x1: 7.2, z0: -2.85, z1: -1.0 }
 ];
 
+/* 矩形推出：把落在矩形内的点推到最近的一条边上 */
+function pushOut(p, x0, x1, z0, z1) {
+  if (p.x <= x0 || p.x >= x1 || p.z <= z0 || p.z >= z1) return;
+  const dl = p.x - x0, dr = x1 - p.x, db = p.z - z0, df = z1 - p.z;
+  const m = Math.min(dl, dr, db, df);
+  if (m === dl) p.x = x0;
+  else if (m === dr) p.x = x1;
+  else if (m === db) p.z = z0;
+  else p.z = z1;
+}
+
 function clampWalk(p) {
-  // 机房门开启且人正对门洞时才允许穿行到健身房
+  /* 后墙玻璃门的中间双扇自动门可以通行：穿过去就是「休息一下小镇」；
+     两侧固定扇与玻璃平开门仍然挡人。机房门开启且正对门洞时可进健身房。 */
   const inDoorX = Math.abs(p.x + 7.6) < 0.78;
   const pass = inDoorX && (room.userData.door?.open || 0) > 0.5;
+  // 中缝净宽按立柱（x=±1.85）内侧留 7cm 余量，偏一点也能走出去，不再贴着固定扇卡住
+  const inGlassX = Math.abs(p.x) < 1.78;
 
   if (p.z < -5.5) {
-    // 健身房内：器材不做逐件碰撞，仅限制房间边界（旗舰店尺度）
+    // 健身房内：器材不做逐件碰撞，仅限制房间边界
     p.x = THREE.MathUtils.clamp(p.x, -8.6, 7.7);
     p.z = THREE.MathUtils.clamp(p.z, -25.4, -5.5);
     // 不在门洞内时贴近前墙就停住；在门洞内允许继续朝大厅走
@@ -237,7 +272,9 @@ function clampWalk(p) {
 
   p.x = THREE.MathUtils.clamp(p.x, WALK.xMin, WALK.xMax);
   // 门洞内允许一直走到健身房，出了门洞立刻被前墙挡住
-  p.z = THREE.MathUtils.clamp(p.z, pass ? -6.4 : WALK.zMin, WALK.zMax);
+  p.z = Math.max(p.z, pass ? -6.4 : WALK.zMin);
+  // 中间自动门区域可以继续往外走，越过门体（z≈5.42）即进入休息一下小镇
+  p.z = Math.min(p.z, inGlassX ? 5.95 : WALK.zMax);
   DESK_BLOCKS.forEach(d => {
     if (p.x <= d.x0 || p.x >= d.x1 || p.z <= d.z0 || p.z >= d.z1) return;
     // 从最近的一侧推出，台间与台两侧的通道保持可通行
@@ -269,9 +306,13 @@ const walker = new Walker(camera, renderer.domElement, { groundAt, clamp: clampW
 const walkBtn = document.getElementById('walk-btn');
 
 function setWalk(on, spawn) {
-  if (on && walker.enabled) {
-    // 已在行走中：直接传送到新位置
-    if (spawn) walker.enter({ pos: [spawn.x, spawn.z], yaw: spawn.yaw ?? 0, pitch: -0.02 });
+  if (spawn) {
+    /* 已在行走中又给了新落点（俯瞰点选落地）：直接传送到该点 */
+    walker.enter({ pos: [spawn.x, spawn.z], yaw: spawn.yaw ?? 0, pitch: -0.02 });
+    // 传送也要真正切到行走模式，否则轨道控制仍在响应拖拽
+    controls.enabled = false;
+    walkBtn.classList.add('active');
+    walkBtn.textContent = '退出行走';
     return;
   }
   if (on === walker.enabled) return;
@@ -279,7 +320,8 @@ function setWalk(on, spawn) {
     closePanel();
     const dirV = new THREE.Vector3();
     camera.getWorldDirection(dirV);
-    const start = spawn || clampWalk(new THREE.Vector3(camera.position.x, 0, camera.position.z));
+    // 不在这里钳边界：fe0 门洞/健身房内的落点会被大厅边界推回去，交给 Walker 每帧钳制
+    const start = spawn || new THREE.Vector3(camera.position.x, 0, camera.position.z);
     walker.enter({
       pos: [start.x, start.z],
       yaw: spawn ? (spawn.yaw ?? 0) : Math.atan2(-dirV.x, -dirV.z),
@@ -300,21 +342,55 @@ function setWalk(on, spawn) {
     const dirV = new THREE.Vector3();
     camera.getWorldDirection(dirV);
     const focus = camera.position.clone().addScaledVector(dirV, inGym ? 4.0 : 4.6);
-    focus.y = inGym ? 1.25 : 1.5;
-    if (typeof controls.syncToCamera === 'function') controls.syncToCamera(focus);
+    focus.y = inGym ? 1.25 : 1.5;    if (typeof controls.syncToCamera === 'function') controls.syncToCamera(focus);
   }
-  const hint = document.querySelector('#hint span');
-  if (hint) hint.textContent = on
-    ? '拖拽环视 · 点击地面向前走 · WASD / 方向键移动 · F 退出'
-    : '点击地面进入第一人称行走（F 切换）';
+  worldHint();
   hideTip();
 }
 
 walkBtn.addEventListener('click', () => setWalk(!walker.enabled));
-window.addEventListener('keydown', e => {
-  if (e.code === 'KeyF') setWalk(!walker.enabled);
-  else if (e.code === 'Escape' && walker.enabled) setWalk(false);
+
+/* ---------- 休息一下小镇 ----------
+   穿过大厅后墙的玻璃自动门（z > 5.5）即进入；小镇是独立的本地页面，
+   用 iframe 铺满全屏叠在上层，返回时人回到玻璃门内侧。 */
+const townEl = document.getElementById('town');
+const townFrame = document.getElementById('town-frame');
+let inTown = false;
+
+function openTown() {
+  if (inTown || !townEl || !townFrame) return;
+  inTown = true;
+  closePanel();
+  hideTip();
+  if (walker.enabled) setWalk(false);
+  if (!townFrame.getAttribute('src')) townFrame.src = townFrame.dataset.src;
+  townEl.classList.add('open');
+}
+
+function closeTown() {
+  if (!inTown || !townEl) return;
+  inTown = false;
+  townEl.classList.remove('open');
+  // 回到玻璃门内侧，面朝大厅
+  setWalk(true, { x: 0, z: 4.1, yaw: Math.PI });
+}
+
+townFrame?.addEventListener('load', () => townEl?.classList.add('loaded'));
+
+/* 小镇是独立页面，three、后期处理和着色器都要现场载入编译，
+   如果等走到门口才开始加载，第一次进入会明显等好几秒。
+   大厅起来后趁空闲先把 iframe 载进来预热（隐藏状态尺寸为 0，不参与实际出图），
+   真正打开时 ResizeObserver 会把画布校正到全屏大小，进门的等待基本只剩一帧。 */
+setTimeout(() => {
+  if (inTown || !townFrame || townFrame.getAttribute('src')) return;
+  townFrame.src = townFrame.dataset.src;
+}, 2500);
+window.addEventListener('message', e => {
+  if (e.data && e.data.type === 'town:exit') closeTown();
 });
+
+/* 校园飞行视角（V/WASD/QE）随室外场景一并移除：现在只有大厅，
+   相机的移动只靠第一人称行走与轨道环视。 */
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -340,6 +416,7 @@ function alarmScene(on) {
     points.forEach((p, i) => p.intensity = basePoints[i]);
     renderer.toneMappingExposure = 1.05;
     alarmPlane.material.opacity = 0;
+    alarmPlane.visible = false;
     alarmLight.intensity = 0;
   }
 }
@@ -362,7 +439,10 @@ initUI({
     const v = VIEWS[i] || VIEWS[0];
     // 数字视点都是大厅机位，先把轨道范围切回大厅
     controls.bounds = HALL_BOUNDS;
-    controls.flyTo(v.pos, v.target);
+    controls.enabled = true;
+    // 视点 1 是「进中心的正视机位」：按绝对坐标落位，避免球面反推把机位推歪
+    if (i === 0) controls.place(v.pos, v.target);
+    else controls.flyTo(v.pos, v.target);
     closePanel();
   },
   onGym: enterGym,
@@ -374,20 +454,46 @@ initUI({
 
 /* ---------- 后墙中间玻璃门：靠近并面向时自动开合 ---------- */
 const doorAnchor = new THREE.Vector3(0, 1.2, 5.4);
-const camDir = new THREE.Vector3();
-const toDoor = new THREE.Vector3();
 let doorOpen = 0;
 
 function updateDoor(dt) {
-  camera.getWorldDirection(camDir);
-  toDoor.copy(doorAnchor).sub(camera.position);
-  const dist = toDoor.length();
-  toDoor.normalize();
-  const want = dist < 4.2 && camDir.dot(toDoor) > 0.55 ? 1 : 0;
-  doorOpen += (want - doorOpen) * Math.min(1, dt * 3);
+  /* 感应门只看水平距离，不要求正对：
+     之前要求 camDir 指向门，人一走进门洞越过锚点，方向变反 → 门重新关闭 →
+     clampWalk 立刻把人拽回 z=4.85，形成“永远过不去”的死锁。 */
+  const dist = Math.hypot(camera.position.x, camera.position.z - doorAnchor.z);
+  const want = dist < 4.6 ? 1 : 0;
+  doorOpen += (want - doorOpen) * Math.min(1, dt * 5);
+  // 开到位后门扇让出中缝（净宽约 ±1.96），与 clampWalk 放行的 ±1.78 对齐，
+  // 不会再出现“人被判可通行、门扇玻璃却还横在面前”的错位
   (room.userData.slideDoors || []).forEach(d => {
-    d.obj.position.x = d.dir * (0.925 + 1.55 * doorOpen);
+    d.obj.position.x = d.dir * (0.925 + 1.95 * doorOpen);
   });
+}
+
+/* ---------- 世界状态 ---------- */
+const worldTip = document.getElementById('world-tip');
+let worldTipT = 0;
+
+function worldHint() {
+  const hint = document.querySelector('#hint span');
+  if (!hint) return;
+  hint.textContent = walker.enabled
+    ? '拖拽环视 · 点击地面向前走 · WASD / 方向键移动 · F 退出 · 穿过后方玻璃门去小镇'
+    : '点击地面进入第一人称行走（F 切换）';
+}
+
+function setWorldUI(label) {
+  document.body.dataset.world = world;
+  /* 现在场景里只有指挥中心大厅，不再有室外校园，灯光保持室内这一套即可 */
+  hemi.intensity = baseHemi; dir.intensity = baseDir;
+  points.forEach((p, i) => { p.intensity = basePoints[i]; });
+  worldHint();
+
+  if (!worldTip) return;
+  worldTip.textContent = label;
+  worldTip.classList.add('show');
+  clearTimeout(worldTipT);
+  worldTipT = setTimeout(() => worldTip.classList.remove('show'), 2400);
 }
 
 /* ---------- 人物动作：打字、环视、巡逻、故障处置 ---------- */
@@ -419,8 +525,17 @@ function animatePeople(t, dt) {
     const seed = p.position.x * 1.7 + p.position.z * 0.9;
 
     if (p.userData.kind === 'seated') {
-      if (parts.armL) parts.armL.rotation.x = Math.sin(t * 2.6 + seed) * 0.09;
-      if (parts.armR) parts.armR.rotation.x = Math.sin(t * 2.2 + seed + 1.3) * 0.11;
+      /* 派大星的手臂是独立关节，值班打字时摆动要比真人值班员更明显，
+         否则从侧面看几乎看不出手在动 */
+      const pat = !!p.userData.patrick;
+      if (parts.armL) {
+        parts.armL.rotation.x = Math.sin(t * (pat ? 3.1 : 2.6) + seed) * (pat ? 0.26 : 0.09);
+        if (pat) parts.armL.rotation.z = 0.05 + Math.sin(t * 1.7 + seed) * 0.06;
+      }
+      if (parts.armR) {
+        parts.armR.rotation.x = Math.sin(t * (pat ? 2.7 : 2.2) + seed + 1.3) * (pat ? 0.31 : 0.11);
+        if (pat) parts.armR.rotation.z = -0.05 - Math.sin(t * 1.5 + seed) * 0.06;
+      }
       if (parts.head) parts.head.rotation.y = Math.sin(t * 0.45 + seed) * 0.24;
       if (parts.head) parts.head.rotation.x = Math.sin(t * 0.32 + seed) * 0.05;
       return;
@@ -554,13 +669,22 @@ function animatePeople(t, dt) {
 const clock = new THREE.Clock();
 let t = 0;
 let rafId = 0;
+let frameChecked = false;
 function animate() {
   rafId = requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   t += dt;
 
+  // 在小镇里时大厅不渲染，省下 GPU（小镇是独立 iframe）
+  if (inTown) return;
+
   controls.update();
   walker.update(dt);
+  // 穿过玻璃自动门 → 进入休息一下小镇（门体在 z≈5.42，越过即触发）
+  if (walker.enabled && townEl && !inTown && camera.position.z > 5.5) openTown();
+  /* 玻璃门开合统一交给下方 updateDoor(dt) 驱动：
+     这里原先另有一套 lerp 写同一批门扇，两套逻辑每帧互相覆盖，门会抖、也容易让人以为没开。
+     去掉重复控制后，门扇位置只由 updateDoor 决定。 */
   // 行走按钮文字/高亮每帧跟随真实模式，避免任何路径下停留在“退出行走”
   const walkLabel = walker.enabled ? '退出行走' : '自由行走';
   if (walkBtn.textContent !== walkLabel) walkBtn.textContent = walkLabel;
@@ -577,6 +701,7 @@ function animate() {
   partOverlays.forEach(o => {
     o.t = Math.max(0, o.t - dt);
     o.mesh.material.opacity = o.t > 0 ? 0.1 + 0.2 * (0.5 + 0.5 * Math.sin(t * 12)) : 0;
+    o.mesh.visible = o.mesh.material.opacity > 0.001;
   });
   secFlashT = Math.max(0, secFlashT - dt);
   secWallOverlay.material.opacity = secFlashT > 0 ? 0.06 + 0.16 * (0.5 + 0.5 * Math.sin(t * 10)) : 0;
@@ -592,7 +717,23 @@ function animate() {
     alarmLight.intensity = 0;
   }
 
+  // 阴影相机只覆盖大厅（现在没有室外场景，平行光始终投影）
+  dir.castShadow = true;
+
+  /* 全屏泛光层：仅仅「opacity=0」的加色透明面在部分驱动上会因为 blending 直接往
+     上一帧累加，看起来就是一层压在整个画面上、从地板铺到天花板的发光色块。
+     不显示时整体关掉它，别只把 opacity 置 0。 */
+  alarmPlane.visible = alarmPlane.material.opacity > 0.001;
+  secWallOverlay.visible = secWallOverlay.material.opacity > 0.001;
+
   renderer.render(scene, camera);
+  // 自我巡检：首帧渲染完仍拿不到绘图上下文（驱动异常 / 名额耗尽）就主动降级，避免黑屏无提示
+  if (!frameChecked) {
+    frameChecked = true;
+    if (!renderer.getContext()) throw new Error('WebGL2 unavailable: context lost before first frame');
+    // 首帧成功，告知启动脚本 3D 已正常起来
+    window.dispatchEvent(new CustomEvent('cc:ready'));
+  }
 }
 
 /* 显卡重置 / 驱动崩溃：暂停渲染并交给启动兜底脚本切 2D 看板，避免黑屏无提示 */

@@ -114,6 +114,21 @@
   #fallback .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px;width:min(620px,90vw)}
   #fallback .mini div{border:1px solid var(--line);border-radius:6px;padding:12px;font-size:12px;color:#9db6ca}
 
+  /* ---------- 场景切换提示 ---------- */
+  #world-tip{position:fixed;left:50%;top:50%;z-index:14;padding:11px 28px;
+    transform:translate(-50%,-50%) scale(.96);border:1px solid rgba(63,208,255,.38);border-radius:6px;
+    background:rgba(8,16,22,.88);color:#cfefff;font-size:14px;letter-spacing:2px;
+    opacity:0;pointer-events:none;backdrop-filter:blur(6px);transition:opacity .3s,transform .3s}
+  #world-tip.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+  /* ---------- 休息一下小镇（玻璃门外） ---------- */
+  #town{position:fixed;inset:0;z-index:40;display:none;background:#101c38}
+  #town.open{display:block}
+  #town iframe{display:block;width:100%;height:100%;border:0}
+  #town-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:#e8f1fa;font-size:13px;letter-spacing:2px;background:#101c38;pointer-events:none}
+  #town.open.loaded #town-loading{display:none}
+
   ::-webkit-scrollbar{width:6px}
   ::-webkit-scrollbar-thumb{background:rgba(120,160,190,.35);border-radius:3px}
   @media (max-width:1100px){
@@ -184,6 +199,14 @@
 <div id="banner"><b>一级响应</b> · 数字电视平台主信源异常，已自动切换备用信源，请值班员确认</div>
 <div id="tip"></div>
 
+<div id="world-tip"></div>
+
+<!-- 玻璃门外：休息一下小镇（本地运行，首次进入时才加载） -->
+<div id="town">
+  <iframe id="town-frame" title="休息一下小镇" data-src="town/index.html?v=20261124m"></iframe>
+  <div id="town-loading">正在穿过玻璃门，前往休息一下小镇…</div>
+</div>
+
 <div id="fallback">
   <h2>3D 渲染不可用，已切换至 2D 值守看板</h2>
   <p>当前终端未启用 WebGL 或显卡性能不足。指挥中心应保留 2D 降级页面，保证大屏在任何情况下都能显示关键指标。</p>
@@ -220,8 +243,34 @@
     }
   };
   /* 不使用顶层 await：旧版 Safari / 部分 WebView 会直接语法错误，连兜底都执行不到 */
-  window.addEventListener('cc:contextlost', e => showFallback(e.detail));
-  import('./js/main.js').catch(showFallback);
+  let failed = false;
+  const fail = err => { if (failed) return; failed = true; showFallback(err); };
+  /* 超时看门狗：模块卡住或 canvas 迟迟未挂载时也必须给出提示，不能一直黑屏 */
+  const watchdog = setTimeout(() => {
+    if (document.querySelector('#app canvas')) return;
+    fail(new Error('3D 场景超时未就绪（模块加载缓慢或被环境拦截）'));
+  }, 15000);
+  window.addEventListener('cc:ready', () => clearTimeout(watchdog));
+  window.addEventListener('cc:contextlost', e => fail(e.detail));
+  /* 运行期脚本异常只记日志 + 顶部提示条，不再整页降级：
+     以前任何一处小错误都会被升级成 2D 看板（例如点“自由行走”后一个变量没定义）。
+     只有 main.js 自身没能贴出 import 时才可能通过 error 事件暴露加载失败，这里单独识别。 */
+  window.addEventListener('error', e => {
+    if (document.querySelector('#app canvas')) {
+      console.error('[command-center] 运行期脚本异常（已忽略，不降级）', e.error || e.message);
+      const txt = String((e.error && e.error.message) || e.message || '').slice(0, 80);
+      const bar = document.getElementById('banner');
+      if (bar) {
+        bar.textContent = '脚本异常：' + txt;
+        bar.classList.add('show');
+        clearTimeout(window.__ccErrT);
+        window.__ccErrT = setTimeout(() => bar.classList.remove('show'), 5000);
+      }
+      return;
+    }
+    fail(e.error || new Error(e.message));
+  }, true);
+  import('./js/main.js?v=20261124o').catch(fail);
 </script>
 </body>
 </html>

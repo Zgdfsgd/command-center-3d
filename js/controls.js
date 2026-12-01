@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+﻿import * as THREE from '../vendor/three.module.min.js?v=20261124j';
 
 /* 轻量轨道控制器：左键旋转、右键/Shift+左键平移、滚轮缩放、支持镜头飞行 */
 export class Orbit {
@@ -27,8 +27,24 @@ export class Orbit {
     this.apply();
   }
 
+  /* 让球面参数与「相机当前位置」保持一致。
+     place() 直接把相机摆到任意坐标（可能超出 bounds.maxR），但 r/theta/phi 还是旧的，
+     一旦拖动/缩放就会用旧参数重算机位、镜头瞬移到别处；这里按当前实际机位反推一次，
+     之后所有交互都从真实位置继续，不会跳 */
+  syncFromCamera() {
+    if (!this.override) return;
+    const d = new THREE.Vector3().subVectors(this.camera.position, this.target);
+    const len = d.length();
+    if (len < 0.5) return;
+    this.r = len;
+    this.theta = Math.atan2(d.x, d.z);
+    this.phi = Math.acos(THREE.MathUtils.clamp(d.y / len, -0.98, 0.98));
+    this.override = null;
+  }
+
   down(e) {
     if (!this.enabled) return;
+    this.syncFromCamera();
     if (e.button === 0 && !e.shiftKey) this._drag = 'rot';
     else if (e.button === 0 || e.button === 2 || e.button === 1) this._drag = 'pan';
     this._px = e.clientX; this._py = e.clientY;
@@ -60,6 +76,7 @@ export class Orbit {
   wheel(e) {
     if (!this.enabled) return;
     e.preventDefault();
+    this.syncFromCamera();
     const maxR = this.bounds?.maxR ?? 17;
     this.r = THREE.MathUtils.clamp(this.r * (1 + Math.sign(e.deltaY) * 0.09), 2.2, maxR);
     this.apply();
@@ -70,6 +87,19 @@ export class Orbit {
     this.target.x = THREE.MathUtils.clamp(this.target.x, b ? b.x0 : -7.5, b ? b.x1 : 7.5);
     this.target.y = THREE.MathUtils.clamp(this.target.y, b ? b.y0 : 0.4, b ? b.y1 : 3.0);
     this.target.z = THREE.MathUtils.clamp(this.target.z, b ? b.z0 : -5.2, b ? b.z1 : 5.0);
+  }
+
+  /* 直接把相机与视点放到给定世界坐标（出生机位用）。
+     相机位置是权威值，不再用 r/theta/phi 反推开机位——
+     否则超出 maxR 的机位会被球面参数夹回大厅中部，看起来像被一堵墙挡住。
+     override 只用于这一帧之后的首帧渲染，第一次拖动/缩放/飞行时自然失效 */
+  place(pos, look) {
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.target.set(look[0], look[1], look[2]);
+    this.clampTarget();
+    this._fly = null;
+    this.override = new THREE.Vector3(pos[0], pos[1], pos[2]);
+    this.camera.lookAt(this.target);
   }
 
   /* 以相机当前位姿反推环绕参数：退出第一人称时镜头原地不动，不跳回大厅 */
@@ -93,9 +123,11 @@ export class Orbit {
       this.target.z + this.r * s * Math.cos(this.theta)
     );
     this.camera.lookAt(this.target);
+    this.override = null;
   }
 
   flyTo(pos, target, ms = 1100) {
+    this.syncFromCamera();
     const startPos = this.camera.position.clone();
     const end = new THREE.Vector3(...pos);
     const dir = end.clone().sub(new THREE.Vector3(...target));

@@ -1,5 +1,5 @@
-import * as THREE from '../vendor/three.module.min.js';
-import { floorTexture, ceilingTexture, plateTexture, perfPanelTexture, glassBandTexture, attackScreen, inspectionCard, evacSign } from './textures.js';
+import * as THREE from '../vendor/three.module.min.js?v=20261124m';
+import { floorTexture, ceilingTexture, plateTexture, perfPanelTexture, glassBandTexture, attackScreen, inspectionCard, evacSign } from './textures.js?v=20261124m';
 
 export const ROOM = { w: 18, d: 11, h: 3.35, wallZ: -5.5 };
 
@@ -155,8 +155,29 @@ function seatedEngineer(shirt, capColor = null, vest = null) {
   return g;
 }
 
+/* ---------- Blender 导出的 GLB：克隆一份并收集动画关节（找不到模型时返回 null） ---------- */
+function useModel(model, names, scale) {
+  if (!model) return null;
+  const g = model.clone(true);
+  if (scale) g.scale.setScalar(scale);
+  const parts = {};
+  names.forEach(n => {
+    const o = g.getObjectByName(n);
+    if (o) parts[n] = o;
+  });
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  g.userData.parts = parts;
+  return g;
+}
+
 /* ---------- 坐姿派大星（中间值班工程师） ---------- */
-function patrickSeated() {
+function patrickSeated(model = null) {
+  const glb = useModel(model, ['head', 'armL', 'armR'], 0.80);
+  if (glb) {
+    glb.userData.kind = 'seated';
+    glb.userData.patrick = true;
+    return glb;
+  }
   const g = new THREE.Group();
   const parts = {};
   const pink = new THREE.MeshStandardMaterial({ color: 0xf5a2b4, roughness: 0.74 });
@@ -230,7 +251,24 @@ function patrickSeated() {
 }
 
 /* ---------- 特级保镖猫：黑西装 + 领带 + 警棍，爬行 / 站立 / 直立行走循环 ---------- */
-function catWorker() {
+function catWorker(model = null) {
+  const glb = useModel(model, ['hips', 'torso', 'head', 'armL', 'armR', 'legL', 'legR', 'tail'], 0.62);
+  if (glb) {
+    glb.userData.kind = 'cat';
+    /* GLB 分支同样要补齐闲逛/姿态状态：main.js 的猫动作分支缺任一项就直接 return，
+       之前只有程序化猫带这些字段，换成 GLB 后猫就站死在原地。 */
+    glb.userData.pose = { hip: 0.44, torso: 0.02, head: 0, arm: 0.04, leg: 0, scale: 1 };
+    glb.userData.cat = { state: 'stand', timer: 2.2 };
+    glb.userData.wander = {
+      target: new THREE.Vector3(-3.2, 0, 3.9),
+      points: [
+        [-6.4, 3.6], [-3.0, 4.0], [0.6, 4.1], [3.4, 3.6],
+        [5.9, 2.6], [5.4, 0.4], [2.4, 0.1], [-1.6, 0.3],
+        [-4.6, 0.6], [-6.4, 1.4]
+      ]
+    };
+    return glb;
+  }
   const g = new THREE.Group();
   const parts = {};
   const fur = new THREE.MeshStandardMaterial({ color: 0xe0a052, roughness: 0.9 });
@@ -522,7 +560,7 @@ function monitor(parent, x, z, w, h, index) {
 }
 
 /* ---------- 指挥控制台（每台 3 席） ---------- */
-function consoleDesk(group, cx, { label, monitors = 3, engineers = false, people = [] }) {
+function consoleDesk(group, cx, { label, monitors = 3, engineers = false, people = [], assets = null }) {
   const cz = -2.35, w = 4.4, d = 0.95, h = 0.74;
   const seats = [-1.32, 0, 1.32];
 
@@ -585,7 +623,7 @@ function consoleDesk(group, cx, { label, monitors = 3, engineers = false, people
       [0x4a6072, 0x24282d, null]
     ];
     crew.forEach(([shirt, cap, vest], i) => {
-      const p = i === 1 ? patrickSeated() : seatedEngineer(shirt, cap, vest);
+      const p = i === 1 ? patrickSeated(assets && assets.patrick) : seatedEngineer(shirt, cap, vest);
       p.position.set(cx + seats[i], 0, -1.5);
       p.rotation.y = Math.PI;
       p.userData.seat = { x: cx + seats[i], z: -1.5 };
@@ -746,6 +784,9 @@ function machineDoor(group) {
 /* ---------- 健身房：外壳（橡胶地垫 / 镜面墙 / 轨道灯 / 送风管） ---------- */
 const GYM = { x0: -8.91, x1: 8.0, z0: -26.0, z1: -5.68, h: 6.0 };
 
+/* 健身房整区挂在这一组下，可整体查找；机房门后就是健身房，默认可见可进入 */
+const GYM_ROOT_KEY = 'gym-root';
+
 function cyl(rt, rb, h, mat, x, y, z, parent, seg = 12) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
   m.position.set(x, y, z);
@@ -845,6 +886,8 @@ function gymShell(group) {
   box(0.26, GYM.h, 0.05, wallMat, -8.78, GYM.h / 2, GYM.z1 - 0.02, g, false);
   box(GYM.x1 + 6.52, GYM.h, 0.05, wallMat, (GYM.x1 - 6.52) / 2, GYM.h / 2, GYM.z1 - 0.02, g, false);
   box(2.1, GYM.h - 2.42, 0.05, wallMat, -7.6, (GYM.h + 2.42) / 2, GYM.z1 - 0.02, g, false);
+
+  /* 门洞后的临时封闭背板已取消：机房门恢复通行，门后就是健身房 */
 
   // 顶面：裸露钢梁 + 送风管 + 轨道灯
   for (let i = 0; i < 7; i++) {
@@ -1554,8 +1597,12 @@ function gymHydrationBar(group, cx, cz) {
 /* ---------- 窗外：海边公路 / 公园 / 低多边形车流与人流 ---------- */
 function buildSeascape(group) {
   const g = new THREE.Group();
-  /* 健身房位于 5 层：窗外地面整体下沉 15m，视线是俯看海边公路与公园 */
-  g.position.y = -15;
+  /* 窗外「海边」景片整体收到窗外一侧：
+     原来这块 140m 宽的天空背板与沙滩/海面横跨 z≈-68 ~ -22 并一直铺到 x=±70，
+     已经伸进大厅正北、大屏背后那一带，从大厅里往前看会被它整块盖住——
+     这就是「大厅里从地板到天花板一堵绿色的墙」。现在景片只留在健身房窗外，
+     且天空背板不再落到地面以下，避免从远处穿进墙体。 */
+  g.position.y = -0.3;
   group.add(g);
   const ze = GYM.z0 - 0.2;
 
@@ -1613,6 +1660,26 @@ function buildSeascape(group) {
     glint.position.set(-26 + Math.random() * 52, -0.28, ze - 15 - Math.random() * 12);
     g.add(glint);
   }
+
+  // 远处小岛与帆船：给海面一个纵深参照，平视时不会只剩一条蓝带
+  const islandMat = new THREE.MeshStandardMaterial({ color: 0x6f7f63, roughness: 0.95 });
+  [[-22, ze - 42, 9, 2.6], [16, ze - 44, 13, 3.4]].forEach(([x, z, w, h]) => {
+    const isle = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), islandMat);
+    isle.scale.set(w, h, w * 0.6);
+    isle.position.set(x, -0.9, z);
+    g.add(isle);
+  });
+  const sailMat = new THREE.MeshBasicMaterial({ color: 0xf6f4ea, side: THREE.DoubleSide });
+  [[-8, ze - 30], [12, ze - 40], [26, ze - 26]].forEach(([x, z]) => {
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.8),
+      new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.7 }));
+    hull.position.set(x, -0.15, z);
+    g.add(hull);
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.2), sailMat);
+    sail.position.set(x, 1.0, z);
+    sail.rotation.y = Math.PI / 2;
+    g.add(sail);
+  });
 
   // 公路虚线
   for (let i = 0; i < 15; i++) {
@@ -1696,8 +1763,9 @@ function buildSeascape(group) {
 
   // 低多边形行人（公园步道来回散步）
   const people = [];
-  const shirtColors = [0xe86a5a, 0x4c86c6, 0xf0c04a, 0x6bbf7a, 0xb07ac8, 0xdedede];
-  for (let i = 0; i < 6; i++) {
+  const shirtColors = [0xe86a5a, 0x4c86c6, 0xf0c04a, 0x6bbf7a, 0xb07ac8, 0xdedede,
+    0xe59b62, 0x5fb3bd, 0xc76b8e];
+  for (let i = 0; i < 9; i++) {
     const p = new THREE.Group();
     const shirt = new THREE.MeshStandardMaterial({ color: shirtColors[i], roughness: 0.85 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xd8ab85, roughness: 0.8 });
@@ -1707,10 +1775,10 @@ function buildSeascape(group) {
     head.position.y = 1.48;
     p.add(head);
     const dir = i % 2 === 0 ? 1 : -1;
-    p.position.set(-26 + i * 9, 0, ze - 3.7 + (i % 2 === 0 ? 0.28 : -0.28));
+    p.position.set(-28 + i * 6.2, 0, ze - 3.7 + (i % 2 === 0 ? 0.28 : -0.28));
     p.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     g.add(p);
-    people.push({ obj: p, offset: i * 9, dir, speed: 0.9 + (i % 3) * 0.25, z: p.position.z });
+    people.push({ obj: p, offset: i * 6.2, dir, speed: 0.9 + (i % 3) * 0.25, z: p.position.z });
   }
 
   return {
@@ -1736,9 +1804,10 @@ function buildSeascape(group) {
 }
 
 /* ---------- 健身房总装：外壳 + 海景 + 电竞区 + MMA + 器材 + 角色 ---------- */
-function buildGym(group, hit) {
+function buildGym(group, hit, assets = null) {
   // 健身房是封闭房间：单独挂 root，便于统一关闭平行光投影、控制阴影开销
   const root = new THREE.Group();
+  root.name = GYM_ROOT_KEY;
   group.add(root);
   gymShell(root);
   const sea = buildSeascape(root);
@@ -1753,30 +1822,65 @@ function buildGym(group, hit) {
   root.add(esp);
   [-10.4, -11.9, -13.4].forEach(z => gymStation(esp, z, rgbMat, screenMats));
 
-  gymSquatRack(root);
-  gymBench(root);
-  gymDumbbellRack(root);
-  gymPlateTree(root);
-  gymCable(root);
-  gymSmith(root);
-  gymLegPress(root);
-  gymPecDeck(root);
-  gymLatPulldown(root);
-  gymKettlebellRack(root);
+  /* Blender 资产：13 件器械用 GLB 替换程序化几何（缺任何一件就整组回退，
+     保证离线/加载失败时健身房仍然是完整可用的） */
+  const kit = assets?.gym || null;
+  const put = (name, x, z, ry = 0) => {
+    const src = kit && kit.getObjectByName(name);
+    if (!src) return false;
+    const o = src.clone(true);
+    o.position.set(x, 0, z);
+    o.rotation.y = ry;
+    o.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } });
+    root.add(o);
+    return true;
+  };
+
+  // 器械摆放：x, z, 朝向（GLB 正面 +Z，朝房间内侧用 Math.PI）
+  const PLACE = [
+    ['squatrack', -4.5, -12.4, 0], ['bench', -2.85, -11.1, 0.16],
+    ['dumbbellrack', -6.9, -13.08, 0], ['platetree', -8.32, -12.55, 0],
+    ['cable', -1.0, -12.85, 0], ['smith', 0.8, -12.7, 0],
+    ['legpress', -2.3, -8.7, Math.PI], ['pecdeck', -4.7, -8.65, Math.PI],
+    ['latpulldown', -0.55, -8.7, Math.PI], ['kettlebellrack', -5.6, -6.35, Math.PI],
+    ['treadmill', -6.6, -24.9, Math.PI], ['treadmill', -4.2, -24.9, Math.PI],
+    ['rower', -1.8, -24.9, Math.PI], ['rower', 0.6, -24.9, Math.PI],
+    ['spinbike', 3.0, -24.9, Math.PI],
+    ['treadmill', 5.4, -24.9, Math.PI], ['treadmill', 6.9, -24.9, Math.PI]
+  ];
+  // 先确认 13 件齐全再统一放置，避免“放了几件又整组回退”造成器械重影
+  const KIT_NAMES = ['squatrack', 'bench', 'dumbbellrack', 'platetree', 'cable', 'smith',
+    'legpress', 'pecdeck', 'latpulldown', 'kettlebellrack', 'treadmill', 'rower', 'spinbike'];
+  const kitOk = !!kit && KIT_NAMES.every(n => !!kit.getObjectByName(n));
+  if (kitOk) PLACE.forEach(([n, x, z, ry]) => put(n, x, z, ry));
+
+  if (!kitOk) {
+    gymSquatRack(root);
+    gymBench(root);
+    gymDumbbellRack(root);
+    gymPlateTree(root);
+    gymCable(root);
+    gymSmith(root);
+    gymLegPress(root);
+    gymPecDeck(root);
+    gymLatPulldown(root);
+    gymKettlebellRack(root);
+
+    // 有氧区：沿落地窗一排放，全部正对海景
+    const FACE = Math.PI / 2;
+    gymTreadmill(root, -6.6, -24.9, FACE);
+    gymTreadmill(root, -4.2, -24.9, FACE);
+    gymRower(root, -1.8, -24.9, FACE);
+    gymRower(root, 0.6, -24.9, FACE);
+    gymSpinBike(root, 3.0, -24.9, FACE);
+    gymTreadmill(root, 5.4, -24.9, FACE);
+    gymTreadmill(root, 6.9, -24.9, FACE);
+  }
+
   gymMats(root);
   gymTrx(root);
   gymLockers(root);
   gymWater(root);
-
-  // 有氧区：沿落地窗一排放，全部正对海景
-  const FACE = Math.PI / 2;
-  gymTreadmill(root, -6.6, -24.9, FACE);
-  gymTreadmill(root, -4.2, -24.9, FACE);
-  gymRower(root, -1.8, -24.9, FACE);
-  gymRower(root, 0.6, -24.9, FACE);
-  gymSpinBike(root, 3.0, -24.9, FACE);
-  gymTreadmill(root, 5.4, -24.9, FACE);
-  gymTreadmill(root, 6.9, -24.9, FACE);
 
   // MMA 擂台区独立成区 + 入口内侧水吧
   gymMMA(root, -0.6, -18.6);
@@ -2325,7 +2429,7 @@ function emergencyArea(group) {
 
 
 /* ---------- 房间主体 ---------- */
-export function buildRoom(scene) {
+export function buildRoom(scene, assets = null) {
   const g = new THREE.Group();
   scene.add(g);
 
@@ -2341,17 +2445,21 @@ export function buildRoom(scene) {
   // 吊顶
   const ceil = new THREE.Mesh(
     new THREE.PlaneGeometry(ROOM.w, ROOM.d),
-    new THREE.MeshStandardMaterial({ map: ceilingTexture(), roughness: 0.9, side: THREE.DoubleSide })
+    /* 单面（朝下）：吊顶是室内最靠近视线的大面，双面材质在掠射角容易和上面的
+       校园远景/植被混色成一片绿灰色，看起来像「一堵从地板顶到天花板的墙」 */
+    new THREE.MeshStandardMaterial({ map: ceilingTexture(), roughness: 0.9 })
   );
   ceil.rotation.x = Math.PI / 2;
   ceil.position.y = ROOM.h;
   g.add(ceil);
 
   // 墙体
-  // 前墙：左侧留出机房门洞（门后接健身房），其余为整墙
+  /* 前墙整面封闭：机房门只做装饰（门后是「建设中」的封闭隔间，不再是健身房，
+     也就没有可以望进去的大空间，不会出现「门后一堵墙」的穿帮） */
   box(0.35, ROOM.h, 0.18, M.wall, -8.825, ROOM.h / 2, ROOM.wallZ - 0.09, g, false);
   box(15.55, ROOM.h, 0.18, M.wall, 1.225, ROOM.h / 2, ROOM.wallZ - 0.09, g, false);
   box(2.1, 0.93, 0.18, M.wall, -7.6, 2.885, ROOM.wallZ - 0.09, g, false);
+  /* 左墙：整面实墙（射击场已取消，不再开洞、不再挂自动门） */
   box(0.18, ROOM.h, ROOM.d, M.wall, -ROOM.w / 2, ROOM.h / 2, 0, g, false);
   box(0.18, ROOM.h, ROOM.d, M.wall, ROOM.w / 2, ROOM.h / 2, 0, g, false);
 
@@ -2380,7 +2488,7 @@ export function buildRoom(scene) {
   wallSpeaker(g, 7.9);
   emergencySigns(g);
 
-  // 机房门 / 玻璃门
+  // 机房门 / 玻璃门（射击场自动门已取消）
   machineDoor(g);
   glassDoors(g);
 
@@ -2393,29 +2501,34 @@ export function buildRoom(scene) {
   // 地台与三台控制台（左 / 中 / 右，各 3 席）
   const people = [];
   screenPlinth(g);
-  consoleDesk(g, -5.0, { label: '指挥控制台 A', monitors: 3, people });
-  consoleDesk(g, 0, { label: '指挥控制台 B', monitors: 3, people });
-  consoleDesk(g, 5.0, { label: '主控台 · 值班长', monitors: 4, engineers: true, people });
+  consoleDesk(g, -5.0, { label: '指挥控制台 A', monitors: 3, people, assets });
+  consoleDesk(g, 0, { label: '指挥控制台 B', monitors: 3, people, assets });
+  consoleDesk(g, 5.0, { label: '主控台 · 值班长', monitors: 4, engineers: true, people, assets });
 
   // 右侧应急值班工位区
   emergencyArea(g);
 
   // 特级保镖猫：在大厅不定位置爬行 / 站立 / 走动
-  const cat = catWorker();
+  const cat = catWorker(assets && assets.cat);
   cat.position.set(-6.6, 0, 3.5);
   g.add(cat);
   people.push(cat);
 
   g.userData.people = people;
+  g.userData.gymRoot = g.getObjectByName(GYM_ROOT_KEY) || null;
 
   // 透明点击区（不参与渲染，仅用于射线拾取）
   const hit = (w, h, d, x, y, z, info) => {
     const m = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      /* 纯点击用的隐形体：必须 raycast 不渲染也不挡线。
+         「绿墙」的另一半来源就是这三块 4.6×1.1×1.7 的透明体
+         —— 透明材质写进了深度缓冲，又把后面的大屏整体刷成一片单色 */
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
     );
     m.position.set(x, y, z);
     m.userData.info = info;
+    m.renderOrder = -1;
     g.add(m);
   };
   hit(4.6, 1.1, 1.7, -5.0, 0.55, -1.9, { key: 'desk', title: '左侧控制台 · 值班监控' });
@@ -2448,13 +2561,13 @@ export function buildRoom(scene) {
       ['感应', '人体靠近 1.2m 内自动开启，延时 4s 关闭'],
       ['防夹', '光幕防夹 + 断电自动释放，可手动推开'],
       ['标识', '腰线磨砂带 · 人民监控为人民'],
-      ['提示', '玻璃隔断后为健身房区域，非工作人员请勿入内']
+      ['提示', '穿过后即到「休息一下小镇」，可通行']
     ],
-    note: '门体由场景内感应逻辑驱动，靠近自动开合，不需要刷卡或按按钮。'
+    note: '门体由场景内感应逻辑驱动，靠近自动向两侧滑开；穿过玻璃门进入休息一下小镇，按 Esc 或右上角按钮返回大厅。'
   });
 
   // 门后健身房：器材 / 电竞区 / 训练角色
-  buildGym(g, hit);
+  buildGym(g, hit, assets);
 
   /* 处置反馈总线：主控台灯带 + 主控台屏幕，由模拟处置动作驱动 */
   const mainLamp = g.userData.mainLamp || null;
